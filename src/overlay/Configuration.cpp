@@ -8,7 +8,9 @@
 
 #include <picojson.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 #include <iostream>
 #include <fstream>
 #include <iomanip>
@@ -37,23 +39,88 @@ static void LoadFloatArray(const picojson::value &obj, float *buf, int numFloats
 		buf[i] = (float) arr[i].get<double>();
 }
 
-static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
+// Settings every headset shares, read from (and written into) each saved entry.
+static void ParseShared(CalibrationContext &ctx, picojson::object obj)
 {
-	picojson::value v;
-	std::string err = picojson::parse(v, stream);
-	if (!err.empty())
-		throw std::runtime_error(err);
+	if (obj["dynPower"].is<bool>())
+		ctx.dynamicBasestationPower = obj["dynPower"].get<bool>();
+	else
+		ctx.dynamicBasestationPower = false;
 
-	auto arr = v.get<picojson::array>();
-	if (arr.size() < 1)
-		throw std::runtime_error("no profiles in file");
+	ctx.dynamicPowerMode = obj["dynPowerMode"].is<double>() && obj["dynPowerMode"].get<double>() == 1.0 ? 1 : 0;
 
-	auto obj = arr[0].get<picojson::object>();
+	if (obj["bsManagement"].is<bool>())
+		ctx.basestationManagement = obj["bsManagement"].get<bool>();
+	else
+		ctx.basestationManagement = true;
 
+	if (obj["lockBaseStations"].is<bool>())
+		ctx.lockBaseStations = obj["lockBaseStations"].get<bool>();
+	else
+		ctx.lockBaseStations = false;
+
+	if (obj["disableVoice"].is<bool>())
+		ctx.disableVoiceHelp = obj["disableVoice"].get<bool>();
+	else
+		ctx.disableVoiceHelp = false;
+
+	if (obj["language"].is<double>())
+		ctx.language = (int)obj["language"].get<double>();
+	else
+		ctx.language = 0;
+	if (ctx.language < 0 || ctx.language > 2)
+		ctx.language = 0;
+	loc::SetLanguage((loc::Lang)ctx.language);
+
+	if (obj["uiScale"].is<double>())
+		ctx.uiScale = (float)obj["uiScale"].get<double>();
+	else
+		ctx.uiScale = 1.25f;
+	if (ctx.uiScale < 0.8f) ctx.uiScale = 0.8f;
+	if (ctx.uiScale > 2.0f) ctx.uiScale = 2.0f;
+
+	if (obj["calibration_speed"].is<double>())
+		ctx.calibrationSpeed = (CalibrationContext::Speed)(int) obj["calibration_speed"].get<double>();
+}
+
+static void WriteShared(const CalibrationContext &ctx, picojson::object &profile)
+{
+	profile["dynPower"].set<bool>(ctx.dynamicBasestationPower);
+	double dynPowerMode = (double)ctx.dynamicPowerMode;
+	profile["dynPowerMode"].set<double>(dynPowerMode);
+	profile["bsManagement"].set<bool>(ctx.basestationManagement);
+	profile["lockBaseStations"].set<bool>(ctx.lockBaseStations);
+	profile["disableVoice"].set<bool>(ctx.disableVoiceHelp);
+	double language = (double)ctx.language;
+	profile["language"].set<double>(language);
+	double uiScale = ctx.uiScale;
+	profile["uiScale"].set<double>(uiScale);
+	double speed = (int) ctx.calibrationSpeed;
+	profile["calibration_speed"].set<double>(speed);
+}
+
+static std::string EntryString(const picojson::object &obj, const char *key)
+{
+	auto it = obj.find(key);
+	return it != obj.end() && it->second.is<std::string>() ? it->second.get<std::string>() : std::string();
+}
+
+// A settings-only entry holds the shared settings while no headset has a calibration.
+static bool IsSettingsOnly(const picojson::object &obj)
+{
+	auto it = obj.find("settings_only");
+	return it != obj.end() && it->second.is<bool>() && it->second.get<bool>();
+}
+
+// The per-headset part: the calibration and the settings that go with it.
+static void ParseHeadset(CalibrationContext &ctx, picojson::object obj)
+{
+	ctx.validProfile = false;
 	ctx.targetTrackingSystem = obj["target_tracking_system"].get<std::string>();
 
-	if (obj["hmd_serial"].is<std::string>())
-		ctx.hmdSerial = obj["hmd_serial"].get<std::string>();
+	ctx.hmdSerial = EntryString(obj, "hmd_serial");
+	ctx.hmdModel = EntryString(obj, "hmd_model");
+	ctx.hmdSystem = EntryString(obj, "hmd_system");
 	if (obj["tracker_serial"].is<std::string>())
 		ctx.trackerSerial = obj["tracker_serial"].get<std::string>();
 	ctx.calibratedRotation(0) = obj["roll"].get<double>();
@@ -120,18 +187,6 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 	else
 		ctx.mountRefined = false;
 
-	if (obj["dynPower"].is<bool>())
-		ctx.dynamicBasestationPower = obj["dynPower"].get<bool>();
-	else
-		ctx.dynamicBasestationPower = false;
-
-	ctx.dynamicPowerMode = obj["dynPowerMode"].is<double>() && obj["dynPowerMode"].get<double>() == 1.0 ? 1 : 0;
-
-	if (obj["bsManagement"].is<bool>())
-		ctx.basestationManagement = obj["bsManagement"].get<bool>();
-	else
-		ctx.basestationManagement = true;
-
 	if (obj["lhSmoothing"].is<double>())
 	{
 		ctx.lighthouseSmoothing = obj["lhSmoothing"].get<double>();
@@ -159,31 +214,6 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 		ctx.stayAligned = obj["stayAligned"].get<bool>();
 	else
 		ctx.stayAligned = false;
-
-	if (obj["lockBaseStations"].is<bool>())
-		ctx.lockBaseStations = obj["lockBaseStations"].get<bool>();
-	else
-		ctx.lockBaseStations = false;
-
-	if (obj["disableVoice"].is<bool>())
-		ctx.disableVoiceHelp = obj["disableVoice"].get<bool>();
-	else
-		ctx.disableVoiceHelp = false;
-
-	if (obj["language"].is<double>())
-		ctx.language = (int)obj["language"].get<double>();
-	else
-		ctx.language = 0;
-	if (ctx.language < 0 || ctx.language > 2)
-		ctx.language = 0;
-	loc::SetLanguage((loc::Lang)ctx.language);
-
-	if (obj["uiScale"].is<double>())
-		ctx.uiScale = (float)obj["uiScale"].get<double>();
-	else
-		ctx.uiScale = 1.25f;
-	if (ctx.uiScale < 0.8f) ctx.uiScale = 0.8f;
-	if (ctx.uiScale > 2.0f) ctx.uiScale = 2.0f;
 
 	if (obj["predictionTime"].is<double>())
 		ctx.predictionTime = obj["predictionTime"].get<double>();
@@ -220,9 +250,6 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 		ctx.validRelativeOffset = false;
 	}
 
-	if (obj["calibration_speed"].is<double>())
-		ctx.calibrationSpeed = (CalibrationContext::Speed)(int) obj["calibration_speed"].get<double>();
-
 	ctx.tiltHistory.clear();
 	if (obj["tiltHistory"].is<picojson::array>())
 	{
@@ -242,6 +269,10 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 	ctx.tiltSessionEntry = -1;
 	ctx.tiltStepsRecorded = 0;
 
+	// Another headset's chaperone must not carry over.
+	ctx.chaperone.valid = false;
+	ctx.chaperone.autoApply = true;
+	ctx.chaperone.geometry.clear();
 	if (obj["chaperone"].is<picojson::object>())
 	{
 		auto chaperone = obj["chaperone"].get<picojson::object>();
@@ -272,14 +303,13 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 	ctx.validProfile = true;
 }
 
-static void WriteProfile(CalibrationContext &ctx, std::ostream &out)
+static picojson::object WriteHeadset(CalibrationContext &ctx)
 {
-	if (!ctx.validProfile)
-		return;
-
 	picojson::object profile;
 	profile["target_tracking_system"].set<std::string>(ctx.targetTrackingSystem);
 	profile["hmd_serial"].set<std::string>(ctx.hmdSerial);
+	profile["hmd_model"].set<std::string>(ctx.hmdModel);
+	profile["hmd_system"].set<std::string>(ctx.hmdSystem);
 	profile["tracker_serial"].set<std::string>(ctx.trackerSerial);
 	profile["roll"].set<double>(ctx.calibratedRotation(0));
 	profile["yaw"].set<double>(ctx.calibratedRotation(1));
@@ -309,22 +339,12 @@ static void WriteProfile(CalibrationContext &ctx, std::ostream &out)
 	profile["followSlam"].set<bool>(ctx.followSlamHmd);
 	profile["noHeadTracker"].set<bool>(ctx.noHeadTracker);
 	profile["mountRefined"].set<bool>(ctx.mountRefined);
-	profile["dynPower"].set<bool>(ctx.dynamicBasestationPower);
-	double dynPowerMode = (double)ctx.dynamicPowerMode;
-	profile["dynPowerMode"].set<double>(dynPowerMode);
-	profile["bsManagement"].set<bool>(ctx.basestationManagement);
 	double lhSmoothing = ctx.lighthouseSmoothing;
 	profile["lhSmoothing"].set<double>(lhSmoothing);
 	double latencyComp = ctx.latencyCompensation;
 	profile["latencyComp"].set<double>(latencyComp);
 	profile["hideHeadTracker"].set<bool>(ctx.hideHeadTracker);
 	profile["stayAligned"].set<bool>(ctx.stayAligned);
-	profile["lockBaseStations"].set<bool>(ctx.lockBaseStations);
-	profile["disableVoice"].set<bool>(ctx.disableVoiceHelp);
-	double language = (double)ctx.language;
-	profile["language"].set<double>(language);
-	double uiScale = ctx.uiScale;
-	profile["uiScale"].set<double>(uiScale);
 
 	double time = ctx.predictionTime;
 	profile["predictionTime"].set<double>(time);
@@ -351,9 +371,6 @@ static void WriteProfile(CalibrationContext &ctx, std::ostream &out)
 		profile["rel_ty"].set<double>(ctx.relativeTranslation.v[1]);
 		profile["rel_tz"].set<double>(ctx.relativeTranslation.v[2]);
 	}
-
-	double speed = (int) ctx.calibrationSpeed;
-	profile["calibration_speed"].set<double>(speed);
 
 	picojson::array tiltHistory;
 	for (auto &g : ctx.tiltHistory)
@@ -386,16 +403,7 @@ static void WriteProfile(CalibrationContext &ctx, std::ostream &out)
 		profile["chaperone"].set<picojson::object>(chaperone);
 	}
 
-	picojson::value profileV;
-	profileV.set<picojson::object>(profile);
-
-	picojson::array profiles;
-	profiles.push_back(profileV);
-
-	picojson::value profilesV;
-	profilesV.set<picojson::array>(profiles);
-
-	out << profilesV.serialize(true);
+	return profile;
 }
 
 static void LogRegistryResult(LSTATUS result)
@@ -460,12 +468,78 @@ static void WriteRegistryKey(std::string str)
 	RegCloseKey(hkey);
 }
 
+// Every saved entry, the most recently used headset first.
+static std::vector<picojson::object> Entries;
+static bool EntriesRead = false;
+
+static void ReadEntries()
+{
+	EntriesRead = true;
+	Entries.clear();
+
+	auto str = ReadRegistryKey();
+	if (str.empty())
+		return;
+
+	picojson::value v;
+	std::string err = picojson::parse(v, str);
+	if (!err.empty())
+		throw std::runtime_error(err);
+	if (!v.is<picojson::array>())
+		throw std::runtime_error("profiles are not an array");
+	for (auto &entry : v.get<picojson::array>())
+		if (entry.is<picojson::object>())
+			Entries.push_back(entry.get<picojson::object>());
+}
+
+static void EnsureEntriesRead()
+{
+	if (EntriesRead)
+		return;
+	try
+	{
+		ReadEntries();
+	}
+	catch (const std::runtime_error &e)
+	{
+		std::cerr << "Error reading profiles: " << e.what() << std::endl;
+		Entries.clear();
+	}
+}
+
+// The entry of a headset (the most recent one if the headset is unknown). One saved before profiles
+// were bound to a headset stands in for any headset, which then binds it.
+static int FindEntry(const std::string &serial)
+{
+	int legacy = -1;
+	for (size_t i = 0; i < Entries.size(); ++i)
+	{
+		if (IsSettingsOnly(Entries[i]))
+			continue;
+		std::string entrySerial = EntryString(Entries[i], "hmd_serial");
+		if (serial.empty() || entrySerial == serial)
+			return (int)i;
+		if (entrySerial.empty() && legacy < 0)
+			legacy = (int)i;
+	}
+	return legacy;
+}
+
 void LoadProfile(CalibrationContext &ctx)
 {
 	ctx.validProfile = false;
 
-	auto str = ReadRegistryKey();
-	if (str == "")
+	try
+	{
+		ReadEntries();
+	}
+	catch (const std::runtime_error &e)
+	{
+		std::cerr << "Error loading profile: " << e.what() << std::endl;
+		return;
+	}
+
+	if (Entries.empty())
 	{
 		std::cout << "Profile is empty" << std::endl;
 		ctx.Clear();
@@ -474,9 +548,21 @@ void LoadProfile(CalibrationContext &ctx)
 
 	try
 	{
-		std::stringstream io(str);
-		ParseProfile(ctx, io);
-		std::cout << "Loaded profile" << std::endl;
+		ParseShared(ctx, Entries[0]);
+
+		int index = FindEntry(ctx.activeHeadset);
+		if (index < 0)
+		{
+			// No calibration for this headset: the per-headset settings of the last one carry over.
+			bool continuousSync = ctx.continuousSync;
+			ctx.Clear();
+			ctx.continuousSync = continuousSync;
+			std::cout << "No profile for headset " << ctx.activeHeadset << std::endl;
+			return;
+		}
+
+		ParseHeadset(ctx, Entries[index]);
+		std::cout << "Loaded profile" << (ctx.hmdSerial.empty() ? std::string() : " of headset " + ctx.hmdSerial) << std::endl;
 	}
 	catch (const std::runtime_error &e)
 	{
@@ -487,8 +573,74 @@ void LoadProfile(CalibrationContext &ctx)
 void SaveProfile(CalibrationContext &ctx)
 {
 	std::cout << "Saving profile to registry" << std::endl;
+	EnsureEntriesRead();
 
-	std::stringstream io;
-	WriteProfile(ctx, io);
-	WriteRegistryKey(io.str());
+	if (ctx.validProfile)
+	{
+		// Replaces this headset's entry, and an unbound one from before profiles were per headset.
+		Entries.erase(std::remove_if(Entries.begin(), Entries.end(), [&](const picojson::object &entry) {
+			std::string serial = EntryString(entry, "hmd_serial");
+			return IsSettingsOnly(entry) || serial == ctx.hmdSerial || serial.empty();
+		}), Entries.end());
+		Entries.insert(Entries.begin(), WriteHeadset(ctx));
+	}
+
+	if (Entries.empty())
+	{
+		picojson::object settings;
+		settings["settings_only"] = picojson::value(true);
+		Entries.push_back(settings);
+	}
+	for (auto &entry : Entries)
+		WriteShared(ctx, entry);
+
+	picojson::array profiles;
+	for (auto &entry : Entries)
+		profiles.push_back(picojson::value(entry));
+	WriteRegistryKey(picojson::value(profiles).serialize(true));
+}
+
+std::vector<HeadsetProfileInfo> ListHeadsetProfiles()
+{
+	EnsureEntriesRead();
+	std::vector<HeadsetProfileInfo> profiles;
+	for (auto &entry : Entries)
+	{
+		if (IsSettingsOnly(entry))
+			continue;
+		profiles.push_back({ EntryString(entry, "hmd_serial"), EntryString(entry, "hmd_model"), EntryString(entry, "hmd_system") });
+	}
+	return profiles;
+}
+
+bool LoadProfileOfHeadset(CalibrationContext &ctx, const std::string &serial)
+{
+	EnsureEntriesRead();
+	for (auto &entry : Entries)
+	{
+		if (IsSettingsOnly(entry) || EntryString(entry, "hmd_serial") != serial)
+			continue;
+		try
+		{
+			// Parsed aside so a broken entry leaves ctx as it was.
+			CalibrationContext loaded = ctx;
+			ParseHeadset(loaded, entry);
+			ctx = loaded;
+			return true;
+		}
+		catch (const std::runtime_error &e)
+		{
+			std::cerr << "Error loading the profile of headset " << serial << ": " << e.what() << std::endl;
+			return false;
+		}
+	}
+	return false;
+}
+
+void RemoveHeadsetProfile(const std::string &serial)
+{
+	EnsureEntriesRead();
+	Entries.erase(std::remove_if(Entries.begin(), Entries.end(), [&](const picojson::object &entry) {
+		return !IsSettingsOnly(entry) && EntryString(entry, "hmd_serial") == serial;
+	}), Entries.end());
 }

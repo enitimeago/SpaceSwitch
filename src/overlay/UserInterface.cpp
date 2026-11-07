@@ -162,17 +162,17 @@ UserInterface::Status UserInterface::BuildStatus(const VRState& state) const
 		s.detail = "Restart SteamVR and enable the SpaceSync add-on";
 		s.color = P.danger;
 	}
+	else if (!CalCtx.validProfile && CalCtx.otherHeadset)
+	{
+		// Not an error: another tool may be aligning this headset.
+		s.headline = "No calibration for this headset";
+		s.detail = "SpaceSync leaves it untouched";
+		s.color = P.textMuted;
+	}
 	else if (!CalCtx.validProfile)
 	{
 		s.headline = "No calibration yet";
 		s.detail = "Click the circle to calibrate";
-		s.color = P.textMuted;
-	}
-	else if (CalCtx.otherHeadset)
-	{
-		// Not an error: another tool may be aligning this headset, SpaceSync stays out of its way.
-		s.headline = "Calibrated for a different headset";
-		s.detail = CalCtx.hmdSerial;
 		s.color = P.textMuted;
 	}
 	else if (!CalCtx.noHeadTracker && CalCtx.calibratedNoTracker)
@@ -339,6 +339,7 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 
 		RenderWizard();
 		RenderConfirm();
+		RenderProfilePicker();
 		RenderClosingOverlay();
 	}
 	ImGui::End();
@@ -500,6 +501,8 @@ void UserInterface::RenderCalibration(const Status& status)
 	ImVec2 c(ImGui::GetWindowPos().x + W * 0.5f, origin.y + px(16.0f) + d * 0.5f);
 
 	const bool vrReady = vr::VRSystem() != nullptr;
+	// Not calibrated here, but on another headset: its calibration may be this one under another streamer.
+	const bool otherHeadsetOnly = !calibrated && CalCtx.otherHeadset;
 	ImGui::SetCursorScreenPos(ImVec2(c.x - d * 0.5f, c.y - d * 0.5f));
 	ImGui::InvisibleButton("##circle", ImVec2(d, d));
 	bool hovered = false;
@@ -526,17 +529,14 @@ void UserInterface::RenderCalibration(const Status& status)
 	const float stackH = px(28 + 14 + 19 + 6 + 12.5f + 20 + 1 + 16) + 3.0f * lineH + px(12.0f) + 2.0f * lineH;
 	float y = c.y - stackH * 0.5f;
 
-	// Calibrated for another headset: SpaceSync is idle, so no check mark.
-	const bool standingBy = calibrated && CalCtx.otherHeadset;
-	DrawIcon(dl, calibrated && !standingBy ? Icon::Check : Icon::Ring, ImVec2(c.x, y + px(14.0f)), 26.0f,
-		Col(standingBy ? P.textMuted : (calibrated ? P.green : P.link)), 2.2f);
+	DrawIcon(dl, calibrated ? Icon::Check : Icon::Ring, ImVec2(c.x, y + px(14.0f)), 26.0f, Col(calibrated ? P.green : P.link), 2.2f);
 	y += px(28.0f + 14.0f);
 	DrawTextCentered(dl, F.semibold, 19.0f, ImVec2(c.x, y + px(9.5f)), P.textBright,
-		standingBy ? "Standing by" : (calibrated ? "Calibrated" : "Calibrate"));
+		calibrated ? "Calibrated" : "Calibrate");
 	y += px(19.0f + 6.0f);
 	DrawTextCentered(dl, F.regular, 12.5f, ImVec2(c.x, y + px(6.25f)), P.textMuted,
 		!vrReady ? "Start SteamVR to calibrate"
-		: standingBy ? "Click to calibrate this headset"
+		: otherHeadsetOnly ? "Click to calibrate this headset"
 		: (calibrated ? "Click to calibrate again" : "Click to start"));
 	y += px(12.5f + 20.0f);
 	dl->AddRectFilled(ImVec2(c.x - px(75.0f), y), ImVec2(c.x + px(75.0f), y + 1.0f), Col(P.border));
@@ -555,10 +555,10 @@ void UserInterface::RenderCalibration(const Status& status)
 
 	// Buttons below the circle
 	ImGui::SetCursorScreenPos(ImVec2(c.x, c.y + d * 0.5f + px(28.0f)));
-	// Standing by, editing would show nothing: the first button keeps the calibration for this headset instead.
-	const char* firstLabel = standingBy ? "Use with this headset" : "Edit Calibration";
+	// Nothing to edit on an uncalibrated headset: the first button offers another headset's calibration instead.
+	const char* firstLabel = otherHeadsetOnly ? "Use another headset's calibration" : "Edit Calibration";
 	ButtonOpts edit;
-	edit.enabled = calibrated;
+	edit.enabled = otherHeadsetOnly ? vrReady : calibrated;
 	ButtonOpts remove;
 	remove.enabled = calibrated;
 	remove.hoverBorder = P.dangerBorder;
@@ -568,16 +568,16 @@ void UserInterface::RenderCalibration(const Status& status)
 	ImGui::SetCursorScreenPos(ImVec2(c.x - total * 0.5f, ImGui::GetCursorScreenPos().y));
 	if (Button(firstLabel, edit))
 	{
-		if (standingBy)
-			UseProfileWithCurrentHeadset();
+		if (otherHeadsetOnly)
+			pickProfile_ = true;
 		else
 		{
 			editView_ = true;
 			CalCtx.state = CalibrationState::Editing;
 		}
 	}
-	if (standingBy && ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", loc::tr("Same headset under a new name (another streamer)? Use the calibration with it."));
+	if (otherHeadsetOnly && ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", loc::tr("Same headset under a new name (another streamer)? Use its calibration."));
 	ImGui::SameLine(0.0f, px(8.0f));
 	if (Button("Remove Calibration", remove))
 		confirmRemove_ = true;
@@ -1252,8 +1252,7 @@ void UserInterface::RenderSettings()
 		&CalCtx.lockBaseStations, colW))
 	{
 		SendUniverseLock();
-		if (CalCtx.validProfile)
-			SaveProfile(CalCtx);
+		SaveProfile(CalCtx);   // shared by every headset, saved without a calibration too
 	}
 	if (CalCtx.lockBaseStations)
 	{
@@ -1346,8 +1345,7 @@ void UserInterface::RenderSettings()
 				if (Pill(buf, active) && !active)
 				{
 					CalCtx.uiScale = scales[i];
-					if (CalCtx.validProfile)
-						SaveProfile(CalCtx);
+					SaveProfile(CalCtx);
 				}
 				x += TextSize(F.mono, 12.0f, buf).x + 2.0f * px(10.0f) + px(6.0f);
 			}
@@ -1379,6 +1377,74 @@ void UserInterface::RenderSettings()
 
 	float rightBottom = ImGui::GetCursorPosY();
 	ImGui::SetCursorPos(ImVec2(x0, std::max(leftBottom, rightBottom)));
+	VSpace(8.0f);
+
+	RenderHeadsetProfiles(fullW);
+}
+
+// Every headset with a calibration. Settings on this page other than base stations, voice, UI scale and
+// calibration speed belong to the connected headset's profile.
+void UserInterface::RenderHeadsetProfiles(float fullW)
+{
+	VSpace(20.0f);
+	SectionHeader("Headset Profiles", fullW);
+	VSpace(12.0f);
+	Hint("Each headset keeps its own calibration and tracking settings, and SpaceSync switches to it when that headset connects. A headset without one is left untouched, so another tool can align it.", fullW);
+	VSpace(12.0f);
+
+	auto profiles = ListHeadsetProfiles();
+	if (profiles.empty())
+	{
+		Text(F.regular, 13.0f, P.textMuted, "No headset calibrated yet");
+		VSpace(8.0f);
+		return;
+	}
+
+	const float x0 = ImGui::GetCursorPosX();
+	int index = 0;
+	for (auto& profile : profiles)
+	{
+		const bool active = !profile.serial.empty() && profile.serial == CalCtx.activeHeadset;
+		std::string label = profile.model.empty() ? std::string(loc::tr("Headset")) : profile.model;
+		if (!profile.system.empty())
+			label += " (" + profile.system + ")";
+
+		ImGui::PushID(index++);
+		const float y = ImGui::GetCursorPosY();
+		ImGui::SetCursorPos(ImVec2(x0, y + px(7.0f)));
+		Text(F.regular, 13.0f, active ? P.textBright : P.text, label.c_str());
+		ImGui::SameLine(0.0f, px(10.0f));
+		Text(F.mono, 12.0f, P.textMuted, profile.serial.empty() ? "-" : profile.serial.c_str());
+		if (active)
+		{
+			ImGui::SameLine(0.0f, px(10.0f));
+			Text(F.regular, 12.0f, P.green, "connected");
+		}
+
+		const bool confirming = removeProfileSerial_ == "#" + profile.serial;   // '#': an unbound profile has no serial
+		const char* removeLabel = confirming ? "Click again to remove" : "Remove";
+		ButtonOpts remove;
+		remove.kind = confirming ? ButtonKind::Danger : ButtonKind::Secondary;
+		remove.padY = 6.0f;
+		remove.hoverBorder = P.dangerBorder;
+		float rw = TextSize(F.medium, 13.0f, removeLabel).x + 2.0f * px(remove.padX);
+		ImGui::SetCursorPos(ImVec2(x0 + px(fullW) - rw, y));
+		if (Button(removeLabel, remove))
+		{
+			if (!confirming)
+				removeProfileSerial_ = "#" + profile.serial;
+			else
+			{
+				removeProfileSerial_.clear();
+				RemoveHeadsetProfile(profile.serial);
+				if (active || profile.serial == CalCtx.hmdSerial)
+					CalCtx.Clear();
+				SaveProfile(CalCtx);
+			}
+		}
+		ImGui::PopID();
+		VSpace(6.0f);
+	}
 	VSpace(8.0f);
 }
 
@@ -1550,6 +1616,82 @@ void UserInterface::RenderWizard()
 	ImGui::PopStyleVar(3);
 }
 
+// Copies another headset's calibration to the connected headset, for the same headset under another serial.
+void UserInterface::RenderProfilePicker()
+{
+	const char* popupId = "##pick_profile";
+	if (pickProfile_ && !ImGui::IsPopupOpen(popupId))
+		ImGui::OpenPopup(popupId);
+	if (!pickProfile_)
+		return;
+
+	const float w = 420.0f;
+	ImGuiIO& io = ImGui::GetIO();
+	ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(px(w), 0.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(px(20.0f), px(20.0f)));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, px(6.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+	ImGui::PushStyleColor(ImGuiCol_Border, ColV(P.borderButton));
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ColV(P.card));
+
+	const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+		ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar;
+
+	if (ImGui::BeginPopupModal(popupId, nullptr, flags))
+	{
+		const float inner = w - 40.0f;
+		Text(F.semibold, 14.0f, P.textBright, "Use another headset's calibration");
+		VSpace(8.0f);
+		TextWrapped(F.regular, 13.0f, P.textMuted, inner,
+			"For the same headset under another name, as another streamer gives it. The calibration is copied: the other headset keeps its own.");
+		VSpace(16.0f);
+
+		bool done = false;
+		int index = 0;
+		for (auto& profile : ListHeadsetProfiles())
+		{
+			if (profile.serial == CalCtx.activeHeadset)
+				continue;
+			std::string label = profile.model.empty() ? profile.serial : profile.model;
+			if (!profile.system.empty())
+				label += " (" + profile.system + ")";
+			ImGui::PushID(index++);
+			ButtonOpts pick;
+			pick.width = inner;
+			if (Button(label.c_str(), pick))
+			{
+				UseProfileFromHeadset(profile.serial);
+				done = true;
+			}
+			if (ImGui::IsItemHovered() && !profile.serial.empty())
+				ImGui::SetTooltip("%s", profile.serial.c_str());
+			ImGui::PopID();
+			VSpace(6.0f);
+		}
+
+		VSpace(10.0f);
+		ButtonOpts cancel;
+		cancel.padX = 16.0f;
+		cancel.padY = 8.0f;
+		float cw = TextSize(F.medium, 13.0f, "Cancel").x + px(32.0f);
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(inner) - cw);
+		if (Button("Cancel", cancel))
+			done = true;
+
+		if (done)
+		{
+			pickProfile_ = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::Dummy(ImVec2(px(inner), 0.0f));
+		ImGui::EndPopup();
+	}
+
+	ImGui::PopStyleColor(2);
+	ImGui::PopStyleVar(3);
+}
+
 void UserInterface::RenderConfirm()
 {
 	const char* popupId = "##confirm_remove";
@@ -1576,7 +1718,7 @@ void UserInterface::RenderConfirm()
 		const float inner = w - 40.0f;
 		Text(F.semibold, 14.0f, P.textBright, "Remove Calibration?");
 		VSpace(8.0f);
-		TextWrapped(F.regular, 13.0f, P.textMuted, inner, "All offsets will be discarded. You will need to calibrate again.");
+		TextWrapped(F.regular, 13.0f, P.textMuted, inner, "This headset's offsets will be discarded. You will need to calibrate it again. Other headsets keep their calibration.");
 		VSpace(20.0f);
 
 		ButtonOpts cancel;
@@ -1598,6 +1740,8 @@ void UserInterface::RenderConfirm()
 		ImGui::SameLine(0.0f, px(8.0f));
 		if (Button("Remove", remove))
 		{
+			// Only this headset's profile: the other headsets keep theirs.
+			RemoveHeadsetProfile(CalCtx.hmdSerial);
 			CalCtx.Clear();
 			SaveProfile(CalCtx);
 			confirmRemove_ = false;

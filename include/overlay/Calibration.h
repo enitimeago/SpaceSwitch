@@ -43,12 +43,15 @@ struct CalibrationContext
 
 	std::string targetTrackingSystem;
 
-	std::string hmdSerial;
+	std::string hmdSerial;            // headset this calibration belongs to
+	std::string hmdModel;             // its model and tracking system, to tell profiles apart in the UI
+	std::string hmdSystem;
 	std::string trackerSerial;
+	std::string activeHeadset;        // connected headset whose profile is loaded (kept across Clear)
 
 	bool enabled = false;
 	bool validProfile = false;
-	bool otherHeadset = false;        // a profile exists, but for a different headset than the one connected
+	bool otherHeadset = false;        // no profile for this headset, but other headsets have one
 	bool lastCalibrationOk = false;   // did the last calibration run succeed
 	protocol::DriverStatus driverStatus = {};
 	bool refinementDirty = false;
@@ -133,6 +136,8 @@ struct CalibrationContext
 		tiltStepsRecorded = 0;
 		targetTrackingSystem = "";
 		hmdSerial = "";
+		hmdModel = "";
+		hmdSystem = "";
 		trackerSerial = "";
 		enabled = false;
 		validProfile = false;
@@ -211,5 +216,5 @@ void LoadChaperoneBounds();
 void ApplyChaperoneBounds();
 void SendOneEuroParams();
 void SendUniverseLock();
-void UseProfileWithCurrentHeadset();   // rebind the profile to the connected headset (same headset, new serial)
+void UseProfileFromHeadset(const std::string &serial);   // copy another headset's profile to the connected one (same headset, new serial)
 void KeepCalibrationSpotAfterRotationEdit(const Eigen::Vector3d &previousRotation);

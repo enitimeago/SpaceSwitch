@@ -683,7 +683,7 @@ void SendOneEuroParams()
 void SendUniverseLock()
 {
 	protocol::Request req(protocol::RequestSetUniverseLock);
-	// Base stations are left to whatever aligns another headset.
+	// Base stations are left to whatever aligns a headset SpaceSync doesn't.
 	req.setUniverseLock.enabled = CalCtx.lockBaseStations && !CalCtx.otherHeadset;
 	req.setUniverseLock.calibrating = CalCtx.state != CalibrationState::None;
 	req.setUniverseLock.command = CalCtx.lockCommitPending && CalCtx.state == CalibrationState::None ? 1u : 0u;
@@ -1188,54 +1188,90 @@ void ComputeRelativeOffset(CalibrationContext &ctx, const std::vector<Sample> &s
 
 static_assert(vr::k_unTrackedDeviceIndex_Hmd == 0, "HMD index expected to be 0");
 
-enum class HeadsetMatch { Same, Other, Unknown };
-
-static HeadsetMatch MatchProfileHeadset(CalibrationContext &ctx)
+static std::string ConnectedHeadsetSerial()
 {
 	if (vr::VRSystem()->GetTrackedDeviceClass(vr::k_unTrackedDeviceIndex_Hmd) != vr::TrackedDeviceClass_HMD)
-		return HeadsetMatch::Unknown;
-	std::string serial = GetDeviceSerial(vr::k_unTrackedDeviceIndex_Hmd);
-	if (serial.empty())
-		return HeadsetMatch::Unknown;
-
-	if (ctx.hmdSerial.empty())
-	{
-		ctx.hmdSerial = serial;
-		SaveProfile(ctx);
-		std::cerr << "Profile had no headset, bound to " << serial << std::endl;
-		return HeadsetMatch::Same;
-	}
-	return serial == ctx.hmdSerial ? HeadsetMatch::Same : HeadsetMatch::Other;
+		return std::string();
+	return GetDeviceSerial(vr::k_unTrackedDeviceIndex_Hmd);
 }
 
-void UseProfileWithCurrentHeadset()
+// Model and streamer of the connected headset, to tell profiles apart in the UI.
+static void UpdateHeadsetLabel(CalibrationContext &ctx)
 {
-	if (!CalCtx.validProfile)
+	char system[vr::k_unMaxPropertyStringSize] = {};
+	vr::ETrackedPropertyError err = vr::TrackedProp_Success;
+	vr::VRSystem()->GetStringTrackedDeviceProperty(vr::k_unTrackedDeviceIndex_Hmd, vr::Prop_ActualTrackingSystemName_String, system, sizeof system, &err);
+	if (err != vr::TrackedProp_Success || !system[0])
+		vr::VRSystem()->GetStringTrackedDeviceProperty(vr::k_unTrackedDeviceIndex_Hmd, vr::Prop_TrackingSystemName_String, system, sizeof system);
+	ctx.hmdModel = GetDeviceModelNumber(vr::k_unTrackedDeviceIndex_Hmd);
+	ctx.hmdSystem = system;
+}
+
+static bool HasProfileOfOtherHeadset(const std::string &serial)
+{
+	for (auto &profile : ListHeadsetProfiles())
+		if (profile.serial != serial)
+			return true;
+	return false;
+}
+
+// Loads the profile of a headset that just connected, or clears the calibration if it has none.
+static void SwitchHeadset(CalibrationContext &ctx, const std::string &serial)
+{
+	std::string previous = ctx.activeHeadset;
+	ctx.activeHeadset = serial;
+	if (!ctx.validProfile || ctx.hmdSerial != serial)
+		LoadProfile(ctx);
+	ctx.targetID = vr::k_unTrackedDeviceIndexInvalid;
+
+	if (ctx.validProfile)
+	{
+		std::string model = ctx.hmdModel, system = ctx.hmdSystem;
+		UpdateHeadsetLabel(ctx);
+		if (ctx.hmdSerial.empty())
+		{
+			// Saved before profiles were per headset: it belongs to the first headset that comes.
+			ctx.hmdSerial = serial;
+			SaveProfile(ctx);
+			std::cerr << "Profile had no headset, bound to " << serial << std::endl;
+		}
+		else if (model != ctx.hmdModel || system != ctx.hmdSystem)
+			SaveProfile(ctx);
+	}
+
+	std::cerr << "Headset " << serial << (previous.empty() ? std::string() : " (was " + previous + ")") << ": "
+		<< (ctx.validProfile ? "using its profile" : "no profile, leaving every device untouched") << std::endl;
+}
+
+void UseProfileFromHeadset(const std::string &serial)
+{
+	auto &ctx = CalCtx;
+	std::string connected = ConnectedHeadsetSerial();
+	if (connected.empty() || serial == connected || ctx.state != CalibrationState::None)
 		return;
-	std::string serial = GetDeviceSerial(vr::k_unTrackedDeviceIndex_Hmd);
-	if (serial.empty())
+	if (!LoadProfileOfHeadset(ctx, serial))
 		return;
-	std::cerr << "Profile rebound from " << CalCtx.hmdSerial << " to " << serial << std::endl;
-	CalCtx.hmdSerial = serial;
-	SaveProfile(CalCtx);
-	CalCtx.timeLastScan = 0.0;   // apply on the next tick
+
+	std::cerr << "Profile of headset " << serial << " copied to " << connected << std::endl;
+	ctx.activeHeadset = connected;
+	ctx.hmdSerial = connected;
+	ctx.targetID = vr::k_unTrackedDeviceIndexInvalid;
+	UpdateHeadsetLabel(ctx);
+	SaveProfile(ctx);
+	ctx.timeLastScan = 0.0;   // apply on the next tick
 }
 
 void ScanAndApplyProfile(CalibrationContext &ctx)
 {
 	char buffer[vr::k_unMaxPropertyStringSize];
-	HeadsetMatch match = ctx.validProfile ? MatchProfileHeadset(ctx) : HeadsetMatch::Unknown;
-	bool wasOtherHeadset = ctx.otherHeadset;
-	ctx.otherHeadset = ctx.validProfile && match == HeadsetMatch::Other;
-	ctx.enabled = ctx.validProfile && match == HeadsetMatch::Same;
-	if (ctx.otherHeadset != wasOtherHeadset)
-	{
-		if (ctx.otherHeadset)
-			std::cerr << "Headset " << GetDeviceSerial(vr::k_unTrackedDeviceIndex_Hmd) << " isn't the calibrated one ("
-				<< ctx.hmdSerial << "): leaving every device untouched" << std::endl;
-		else
-			std::cerr << "Calibrated headset back, applying the profile" << std::endl;
-	}
+
+	std::string connected = ConnectedHeadsetSerial();
+	if (!connected.empty() && connected != ctx.activeHeadset && ctx.state == CalibrationState::None)
+		SwitchHeadset(ctx, connected);
+
+	bool ownProfile = ctx.validProfile && !connected.empty() && ctx.hmdSerial == connected;
+	ctx.otherHeadset = !ctx.validProfile && !connected.empty() && HasProfileOfOtherHeadset(connected);
+	ctx.enabled = ownProfile;
 
 	if (ctx.enabled)
 	{
@@ -1317,8 +1353,12 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
 		}
 	}
 
-	// Another headset: SLAM sync left on from the calibrated one is switched off as well.
-	for (uint32_t id = 0; (overrideActive || ctx.otherHeadset) && id < vr::k_unMaxTrackedDeviceCount; ++id)
+	// Once the override stops (another headset, removed calibration), SLAM sync is switched off
+	// as well. The driver may still have it from an earlier overlay run, hence true at start.
+	static bool slamSyncMayBeOn = true;
+	bool syncPass = overrideActive || slamSyncMayBeOn;
+	slamSyncMayBeOn = overrideActive;
+	for (uint32_t id = 0; syncPass && id < vr::k_unMaxTrackedDeviceCount; ++id)
 	{
 		auto deviceClass = vr::VRSystem()->GetTrackedDeviceClass(id);
 		if (deviceClass == vr::TrackedDeviceClass_Invalid)
@@ -1429,6 +1469,8 @@ static void BeginSamplingPhase(CalibrationContext &ctx, uint32_t targetID, doubl
 	ctx.targetID = targetID;
 	ctx.targetTrackingSystem = GetDeviceTrackingSystem(targetID);
 	ctx.hmdSerial = hmdSerial;
+	ctx.activeHeadset = hmdSerial;
+	UpdateHeadsetLabel(ctx);
 	ctx.trackerSerial = GetDeviceSerial(targetID);
 
 	char buf[256];
@@ -1453,7 +1495,6 @@ void StartCalibration()
 {
 	if (!vr::VRSystem())
 		return;
-
 	CalCtx.lastCalibrationOk = false;
 	CalCtx.state = CalibrationState::Begin;
 	CalCtx.wantedUpdateInterval = 0.0;

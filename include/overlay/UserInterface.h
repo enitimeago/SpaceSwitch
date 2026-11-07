@@ -66,9 +66,11 @@ private:
 	void RenderEdit(const Status& status);
 	void RenderSmoothing();
 	void RenderSettings();
+	void RenderHeadsetProfiles(float fullW);
 	void RenderFooter();
 	void RenderWizard();
 	void RenderConfirm();
+	void RenderProfilePicker();
 	void RenderClosingOverlay();
 
 	Tab tab_ = Tab::Calibration;
@@ -79,6 +81,8 @@ private:
 	bool editView_ = false;
 	double editStep_ = 0.1;
 	bool confirmRemove_ = false;
+	bool pickProfile_ = false;
+	std::string removeProfileSerial_;   // profile whose Remove was clicked once
 	bool wizardOpen_ = false;
 	float scrollTarget_ = 0.0f;
 	float scrollApplied_ = 0.0f;
