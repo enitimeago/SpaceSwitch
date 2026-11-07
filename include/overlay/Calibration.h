@@ -52,6 +52,7 @@ struct CalibrationContext
 	bool enabled = false;
 	bool validProfile = false;
 	bool otherHeadset = false;        // no profile for this headset, but other headsets have one
+	bool externalAligner = false;     // QuestLHSync is aligning this headset: SpaceSync stands by
 	bool lastCalibrationOk = false;   // did the last calibration run succeed
 	protocol::DriverStatus driverStatus = {};
 	bool refinementDirty = false;

@@ -684,7 +684,7 @@ void SendUniverseLock()
 {
 	protocol::Request req(protocol::RequestSetUniverseLock);
 	// Base stations are left to whatever aligns a headset SpaceSync doesn't.
-	req.setUniverseLock.enabled = CalCtx.lockBaseStations && !CalCtx.otherHeadset;
+	req.setUniverseLock.enabled = CalCtx.lockBaseStations && !CalCtx.otherHeadset && !CalCtx.externalAligner;
 	req.setUniverseLock.calibrating = CalCtx.state != CalibrationState::None;
 	req.setUniverseLock.command = CalCtx.lockCommitPending && CalCtx.state == CalibrationState::None ? 1u : 0u;
 
@@ -1207,6 +1207,95 @@ static void UpdateHeadsetLabel(CalibrationContext &ctx)
 	ctx.hmdSystem = system;
 }
 
+// QuestLHSync publishes its state in shared memory (its src/common/qlhs_status.h); only the head is read here.
+namespace questlhsync
+{
+	struct StatusHead
+	{
+		uint32_t magic, version;
+		volatile int32_t seq;
+		int32_t state;
+		double updated;
+	};
+	const uint32_t Magic = 0x53484C51u;   // "QLHS"
+	const uint32_t KnownVersion = 2;
+	// Version 2 layout (offsetof in QlhsStatus): the alignment it applies, all exactly 0 while it has none.
+	const size_t YawOffset = 848, TranslationOffset = 856, ReadSize = 880;
+	enum State { Starting = 0, NoHmd = 1, Searching = 2, Disabled = 8, Wired = 9 };
+}
+
+// Whether QuestLHSync moves (or is about to move) the lighthouse devices. Its driver takes any streamed Quest Pro,
+// 3, 3S or Steam Frame, but only aligns once its headset module has answered: searching for one with no alignment
+// yet (a headset without the module) it leaves every device alone, and so SpaceSync can have the headset.
+static bool QuestLHSyncClaimsHeadset(double now)
+{
+	using namespace questlhsync;
+	static double lastUpdated = -1.0, updatedSeenAt = 0.0, releasedSince = -1.0;
+	static uint32_t loggedVersion = 0;
+
+	bool present = false, claims = false;
+	HANDLE map = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\QuestLHSync");
+	if (map)
+	{
+		auto *head = (const StatusHead *)MapViewOfFile(map, FILE_MAP_READ, 0, 0, ReadSize);
+		if (head && head->magic == Magic)
+		{
+			present = true;
+			if (head->version != KnownVersion)
+			{
+				// Another layout: stay out of its way while it runs.
+				if (loggedVersion != head->version)
+				{
+					loggedVersion = head->version;
+					std::cerr << "QuestLHSync status version " << head->version << " unknown, standing by while it runs" << std::endl;
+				}
+				claims = true;
+			}
+			else
+			{
+				int32_t state = 0;
+				double updated = 0.0;
+				bool aligned = false;
+				const char *base = (const char *)head;
+				for (int attempt = 0; attempt < 16; ++attempt)   // seqlock: odd while it writes
+				{
+					int32_t seq = head->seq;
+					MemoryBarrier();
+					state = head->state;
+					updated = head->updated;
+					double yaw = *(const volatile double *)(base + YawOffset);
+					aligned = yaw != 0.0;
+					for (int i = 0; i < 3; ++i)
+						aligned = aligned || *(const volatile double *)(base + TranslationOffset + i * sizeof(double)) != 0.0;
+					MemoryBarrier();
+					if (!(seq & 1) && seq == head->seq)
+						break;
+				}
+				if (updated != lastUpdated)
+				{
+					lastUpdated = updated;
+					updatedSeenAt = now;
+				}
+				bool alive = now - updatedSeenAt < 3.0;   // it publishes four times a second
+				// Connecting or connected it is about to align; searching it still applies an alignment it has.
+				bool idle = state == NoHmd || state == Disabled || state == Wired
+					|| ((state == Searching || state == Starting) && !aligned);
+				claims = alive && !idle;
+			}
+		}
+		if (head)
+			UnmapViewOfFile(head);
+		CloseHandle(map);
+	}
+
+	// It tells "no headset of mine" before it has looked at the headset too: trusted after 2 s.
+	if (claims || !present)
+		releasedSince = -1.0;
+	else if (releasedSince < 0.0)
+		releasedSince = now;
+	return claims || (present && now - releasedSince < 2.0);
+}
+
 static bool HasProfileOfOtherHeadset(const std::string &serial)
 {
 	for (auto &profile : ListHeadsetProfiles())
@@ -1269,9 +1358,15 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
 	if (!connected.empty() && connected != ctx.activeHeadset && ctx.state == CalibrationState::None)
 		SwitchHeadset(ctx, connected);
 
+	bool wasExternal = ctx.externalAligner;
+	ctx.externalAligner = QuestLHSyncClaimsHeadset(ctx.timeLastTick);
+	if (ctx.externalAligner != wasExternal)
+		std::cerr << (ctx.externalAligner ? "QuestLHSync is aligning this headset: SpaceSync stands by"
+			: "QuestLHSync let go of this headset") << std::endl;
+
 	bool ownProfile = ctx.validProfile && !connected.empty() && ctx.hmdSerial == connected;
 	ctx.otherHeadset = !ctx.validProfile && !connected.empty() && HasProfileOfOtherHeadset(connected);
-	ctx.enabled = ownProfile;
+	ctx.enabled = ownProfile && !ctx.externalAligner;
 
 	if (ctx.enabled)
 	{
@@ -1353,7 +1448,7 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
 		}
 	}
 
-	// Once the override stops (another headset, removed calibration), SLAM sync is switched off
+	// Once the override stops (another headset, QuestLHSync, removed calibration), SLAM sync is switched off
 	// as well. The driver may still have it from an earlier overlay run, hence true at start.
 	static bool slamSyncMayBeOn = true;
 	bool syncPass = overrideActive || slamSyncMayBeOn;
@@ -1495,6 +1590,12 @@ void StartCalibration()
 {
 	if (!vr::VRSystem())
 		return;
+	if (CalCtx.externalAligner)
+	{
+		CalCtx.Log("QuestLHSync is aligning this headset. Disable its SteamVR add-on to calibrate with SpaceSync.\n");
+		return;
+	}
+
 	CalCtx.lastCalibrationOk = false;
 	CalCtx.state = CalibrationState::Begin;
 	CalCtx.wantedUpdateInterval = 0.0;

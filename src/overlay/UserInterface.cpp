@@ -162,9 +162,16 @@ UserInterface::Status UserInterface::BuildStatus(const VRState& state) const
 		s.detail = "Restart SteamVR and enable the SpaceSync add-on";
 		s.color = P.danger;
 	}
+	else if (CalCtx.externalAligner)
+	{
+		// Not an error: QuestLHSync has this headset, SpaceSync stays out of its way.
+		s.headline = "QuestLHSync is aligning this headset";
+		s.detail = "Disable its SteamVR add-on to use SpaceSync";
+		s.color = P.textMuted;
+	}
 	else if (!CalCtx.validProfile && CalCtx.otherHeadset)
 	{
-		// Not an error: another tool may be aligning this headset.
+		// Not an error either: another tool may be aligning this headset.
 		s.headline = "No calibration for this headset";
 		s.detail = "SpaceSync leaves it untouched";
 		s.color = P.textMuted;
@@ -501,12 +508,14 @@ void UserInterface::RenderCalibration(const Status& status)
 	ImVec2 c(ImGui::GetWindowPos().x + W * 0.5f, origin.y + px(16.0f) + d * 0.5f);
 
 	const bool vrReady = vr::VRSystem() != nullptr;
+	// QuestLHSync has this headset: SpaceSync is idle and doesn't calibrate either.
+	const bool standingBy = CalCtx.externalAligner;
 	// Not calibrated here, but on another headset: its calibration may be this one under another streamer.
 	const bool otherHeadsetOnly = !calibrated && CalCtx.otherHeadset;
 	ImGui::SetCursorScreenPos(ImVec2(c.x - d * 0.5f, c.y - d * 0.5f));
 	ImGui::InvisibleButton("##circle", ImVec2(d, d));
 	bool hovered = false;
-	if (vrReady && ImGui::IsItemHovered())
+	if (vrReady && !standingBy && ImGui::IsItemHovered())
 	{
 		ImVec2 m = ImGui::GetIO().MousePos;
 		float dx = m.x - c.x, dy = m.y - c.y;
@@ -529,13 +538,16 @@ void UserInterface::RenderCalibration(const Status& status)
 	const float stackH = px(28 + 14 + 19 + 6 + 12.5f + 20 + 1 + 16) + 3.0f * lineH + px(12.0f) + 2.0f * lineH;
 	float y = c.y - stackH * 0.5f;
 
-	DrawIcon(dl, calibrated ? Icon::Check : Icon::Ring, ImVec2(c.x, y + px(14.0f)), 26.0f, Col(calibrated ? P.green : P.link), 2.2f);
+	// Standing by, SpaceSync is idle, so no check mark.
+	DrawIcon(dl, calibrated && !standingBy ? Icon::Check : Icon::Ring, ImVec2(c.x, y + px(14.0f)), 26.0f,
+		Col(standingBy ? P.textMuted : (calibrated ? P.green : P.link)), 2.2f);
 	y += px(28.0f + 14.0f);
 	DrawTextCentered(dl, F.semibold, 19.0f, ImVec2(c.x, y + px(9.5f)), P.textBright,
-		calibrated ? "Calibrated" : "Calibrate");
+		standingBy ? "Standing by" : (calibrated ? "Calibrated" : "Calibrate"));
 	y += px(19.0f + 6.0f);
 	DrawTextCentered(dl, F.regular, 12.5f, ImVec2(c.x, y + px(6.25f)), P.textMuted,
 		!vrReady ? "Start SteamVR to calibrate"
+		: standingBy ? "QuestLHSync is aligning this headset"
 		: otherHeadsetOnly ? "Click to calibrate this headset"
 		: (calibrated ? "Click to calibrate again" : "Click to start"));
 	y += px(12.5f + 20.0f);
@@ -558,7 +570,7 @@ void UserInterface::RenderCalibration(const Status& status)
 	// Nothing to edit on an uncalibrated headset: the first button offers another headset's calibration instead.
 	const char* firstLabel = otherHeadsetOnly ? "Use another headset's calibration" : "Edit Calibration";
 	ButtonOpts edit;
-	edit.enabled = otherHeadsetOnly ? vrReady : calibrated;
+	edit.enabled = otherHeadsetOnly ? vrReady && !standingBy : calibrated && !standingBy;
 	ButtonOpts remove;
 	remove.enabled = calibrated;
 	remove.hoverBorder = P.dangerBorder;
