@@ -27,6 +27,29 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # Include rest of the CMake bindings
 add_subdirectory(3rdparty)
 
+# QuestLHSync engine and upstream link-check tools; keep the subtree unmodified.
+set(QLHS_ROOT "${CMAKE_SOURCE_DIR}/3rdparty/QuestLHSync")
+add_library(questlhsync_engine STATIC
+    "${QLHS_ROOT}/src/driver/sync.cpp"
+    "${QLHS_ROOT}/src/driver/net.cpp"
+    "${QLHS_ROOT}/src/driver/gravity.cpp"
+    "${QLHS_ROOT}/src/driver/relations.cpp"
+)
+set_target_properties(questlhsync_engine PROPERTIES CXX_STANDARD 17)
+target_compile_definitions(questlhsync_engine PUBLIC
+    NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(questlhsync_engine PUBLIC
+    OpenVR::Driver MinHook ws2_32 iphlpapi shell32 ole32 setupapi hid)
+
+foreach(tool replay nettest)
+    add_executable(qlhs_${tool} "${QLHS_ROOT}/src/tools/${tool}.cpp")
+    set_target_properties(qlhs_${tool} PROPERTIES CXX_STANDARD 17)
+    target_link_libraries(qlhs_${tool} PRIVATE questlhsync_engine)
+endforeach()
+if(MSVC)
+    target_compile_options(qlhs_nettest PRIVATE /utf-8)
+endif()
+
 message(STATUS "ENABLE_VULKAN_VALIDATION = ${ENABLE_VULKAN_VALIDATION}")
 
 add_executable(SpaceSync
@@ -109,6 +132,7 @@ target_include_directories(driver_spacesync PRIVATE
 target_link_libraries(driver_spacesync PRIVATE
     OpenVR::Driver
     MinHook
+    questlhsync_engine
 )
 
 set_property(TARGET driver_spacesync PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")

@@ -31,3 +31,9 @@ Starting point was OpenVR-SpaceOverride commit `6604e42`. Since then:
 
 Every source file I touched or added has a "Modified by" or "Added by" line under its SPDX header.
 The full history is in this repo's git log.
+
+## Third-party components
+
+QuestLHSync 1.28 by CreoleVR (https://github.com/CreoleVR/QuestLHSync), vendored at
+commit b0c251d6810a30ef6d47d71c51af66d62fbb55cd, is included under the MIT license.
+Its full copyright and license notice is included in resources/LICENSES (shipped as LICENSES).
