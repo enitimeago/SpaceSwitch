@@ -8,6 +8,9 @@
 #include "Localization.h"
 #include "Theme.h"
 #include "Version.h"
+#include "CameraStatus.h"
+#undef DrawText // Windows GDI macro conflicts with ui::DrawText.
+#undef small    // Windows RPC macro conflicts with local button options.
 
 #include <string>
 #include <vector>
@@ -330,6 +333,9 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 			case Tab::Settings:
 				RenderSettings();
 				break;
+			case Tab::Camera:
+				RenderCamera();
+				break;
 			}
 
 			if (inset > 0.0f)
@@ -470,6 +476,8 @@ void UserInterface::RenderTabs()
 	if (TabItem("Smoothing", tab_ == Tab::Smoothing)) tab_ = Tab::Smoothing;
 	ImGui::SameLine();
 	if (TabItem("Basestations", tab_ == Tab::Lighthouse)) tab_ = Tab::Lighthouse;
+	ImGui::SameLine();
+	if (TabItem("Camera", tab_ == Tab::Camera)) tab_ = Tab::Camera;
 	ImGui::SameLine();
 	if (TabItem("Settings", tab_ == Tab::Settings)) tab_ = Tab::Settings;
 
@@ -842,6 +850,218 @@ static const StationImages& GetStationImages()
 		images.standby = LoadImageTexture("Basestation 2.0 Standby Layer.png");
 	}
 	return images;
+}
+
+void UserInterface::RenderCamera()
+{
+	static CameraStatus camera;
+	static QlhsStatus confirmationTarget{};
+	static bool confirmationExternal = false;
+	static bool commandFailed = false;
+	camera.Poll();
+	const auto& s = camera.status;
+	const float w = PageDesignWidth();
+	const bool external = DriverConnected() &&
+		CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External;
+	const auto bounded = [](const auto& value) { return std::string(value, strnlen(value, sizeof value)); };
+	auto text = [&](const char* value, unsigned color) { TextWrapped(F.regular, 13.0f, color, w, value); };
+	auto compact = [&](const char* value) {
+		if (!external) { text(value, P.textMuted); return; }
+		char b[768];
+		std::snprintf(b, sizeof b, loc::tr("Standalone QuestLHSync: %s"), loc::tr(value));
+		text(b, P.textMuted);
+	};
+	auto send = [&](QlhsCmd cmd) { commandFailed = !camera.Send(cmd); };
+	const bool ready = camera.result == CameraStatus::Result::Ready;
+	const bool eligible = ready && s.state >= QLHS_STARTING && s.state <= QLHS_LOCKED && s.state != QLHS_NO_HMD;
+	const bool sameTarget = ready && external == confirmationExternal && s.updated >= confirmationTarget.updated &&
+		bounded(s.hmd) == bounded(confirmationTarget.hmd) &&
+		bounded(s.hmd_system) == bounded(confirmationTarget.hmd_system) &&
+		bounded(s.headset) == bounded(confirmationTarget.headset) &&
+		bounded(s.headset_addr) == bounded(confirmationTarget.headset_addr);
+	const char* popup = "###CameraRecalibrate";
+
+	// Keep irrelevant states to a single line; do not show inert dashboard cards.
+	auto page = [&]() {
+		if (!external && DriverConnected() && CalCtx.driverStatus.cameraInitReason == 1)
+		{
+			text("Cameras disabled by driver_questlhsync.enable. Restart SteamVR after enabling.", P.textMuted);
+			return;
+		}
+		if (ready && s.state == QLHS_NO_HMD)
+		{
+			compact(s.hmd[0] ? "Camera alignment is unavailable for this headset; lighthouse devices are left alone."
+				: "Camera alignment is waiting for an eligible headset. Start your streaming app.");
+			return;
+		}
+		if (ready && (s.state == QLHS_WIRED || s.state == QLHS_DISABLED))
+		{
+			compact(s.state == QLHS_WIRED ? "Camera alignment is off for a wired headset." : "Camera alignment is disabled.");
+			return;
+		}
+		SectionHeader("Camera alignment", w);
+		if (external) Hint("Showing the standalone QuestLHSync driver.", w);
+		else if (DriverConnected() && CalCtx.driverStatus.cameraInitReason == 0)
+			Hint("Showing SpaceSync's built-in QuestLHSync engine.", w);
+		else Hint("Camera status from QuestLHSync shared memory; driver source is unconfirmed.", w);
+		if (!external && DriverConnected())
+		{
+			if (CalCtx.driverStatus.cameraInitReason == 2 || CalCtx.driverStatus.cameraInitReason == 4)
+				Hint("Built-in cameras unavailable. Unregister standalone QuestLHSync and restart SteamVR; check the driver log.", w);
+			if (CalCtx.driverStatus.cameraRestartRequired)
+				Hint("Headset changed: restart SteamVR to use cameras.", w);
+			else if (CalCtx.alignmentMethod == protocol::AlignmentMethod::SpaceSync)
+				Hint("SpaceSync alignment is selected; camera corrections are not applied.", w);
+		}
+		VSpace(12);
+		if (!ready)
+		{
+			if (camera.result == CameraStatus::Result::Incompatible)
+			{
+				char b[200];
+				std::snprintf(b, sizeof b, loc::tr("Unsupported camera status version %u (this build supports %u)."), camera.version, unsigned(QLHS_VERSION));
+				text(b, P.yellow);
+			}
+			else text(camera.result == CameraStatus::Result::Stale
+				? "Camera driver stopped updating. Restart SteamVR."
+				: camera.result == CameraStatus::Result::Busy
+				? "Camera status is being updated. Waiting for a consistent snapshot."
+				: "Camera status is unavailable. Start SteamVR with a camera driver enabled.", P.textMuted);
+			return;
+		}
+		const char* title = "Starting";
+		const char* hint = "";
+		unsigned color = P.yellow;
+		switch (s.state)
+		{
+		case QLHS_SEARCHING:
+			title = "Looking for the headset";
+			hint = "No headset module (lhsyncd) answers. Is the headset awake and on the same Wi-Fi?"; break;
+		case QLHS_CONNECTING:
+			title = "Connecting"; hint = "Found the headset, opening the camera stream."; break;
+		case QLHS_NO_CAMERAS:
+			title = "No camera frames"; color = P.danger;
+			hint = "Connected, but the tracking cameras send nothing. Put the headset on or wake it, and check lhsyncd."; break;
+		case QLHS_NO_STATIONS:
+			title = "Waiting for base stations";
+			hint = "Turn on a lighthouse tracker or controller so SteamVR can see the base stations."; break;
+		case QLHS_ACQUIRING:
+			title = "Finding the base stations";
+			hint = s.head_still == 2 ? "SteamVR is not getting head motion. Switch to SteamVR's headset view, away from the desktop view."
+				: s.head_still ? "Camera frames wait while the headset is still. Put it on and look around the room."
+				: "Look around the room so the cameras catch both base stations' flashes."; break;
+		case QLHS_LOCKED:
+			title = s.paused ? "Locked, corrections paused" : "Locked";
+			hint = s.paused ? "Lighthouse devices stay where they are until you resume."
+				: "Lighthouse devices follow the headset's own tracking.";
+			color = s.paused ? P.yellow : P.green; break;
+		case QLHS_STARTING: break;
+		default: title = "Unknown camera state"; break;
+		}
+		Text(F.semibold, 19, color, title);
+		Hint(hint, w);
+		VSpace(16);
+		ButtonOpts controls;
+		controls.enabled = eligible;
+		if (Button(s.paused ? "Resume corrections" : "Pause corrections", controls))
+			send(s.paused ? QLHS_CMD_RESUME : QLHS_CMD_PAUSE);
+		ImGui::SameLine();
+		if (Button(s.recording ? "Stop recording" : "Record session", controls))
+			send(s.recording ? QLHS_CMD_RECORD_OFF : QLHS_CMD_RECORD_ON);
+		ImGui::SameLine();
+		if (Button("Force recalibrate", controls))
+		{
+			confirmationTarget = s;
+			confirmationExternal = external;
+			ImGui::OpenPopup(popup);
+		}
+		if (s.recording) text("Recording session", P.yellow);
+		VSpace(18);
+
+		const float gap = 20, cw = (w - gap * 2) / 3;
+		const float x = ImGui::GetCursorPosX(), top = ImGui::GetCursorPosY();
+		float bottom = top;
+		auto row = [&](const char* label, const std::string& value) {
+			Text(F.medium, 12, P.textMuted, label);
+			TextWrapped(F.regular, 13, P.text, cw, value.empty() ? loc::tr("Not available") : value.c_str());
+			VSpace(6);
+		};
+		auto format = [](const char* fmt, auto... values) {
+			char b[256]; std::snprintf(b, sizeof b, loc::tr(fmt), values...); return std::string(b);
+		};
+		ImGui::BeginGroup();
+		SectionHeader("Headset", cw);
+		row("Headset", bounded(s.headset));
+		row("SteamVR headset", bounded(s.hmd));
+		row("Streamer", bounded(s.hmd_system));
+		row("Address", bounded(s.headset_addr));
+		row("Firmware", bounded(s.headset_fw));
+		row("Cameras", s.cam_fps > .5 ? format("%.0f frames/s", s.cam_fps) : "");
+		row("Bright spots", s.cam_fps > .5 ? format("%.0f/s, %.0f/s used", s.spot_rate, s.sight_rate) : "");
+		row("Round trip", s.rtt_ms > 0 ? format("%.1f ms", s.rtt_ms) : "");
+		row("Pose timing", s.headset_addr[0] ? format(s.expo_learned ? "%.1f ms (learned)" : "%.1f ms (learning)", s.expo_ms) : "");
+		ImGui::EndGroup();
+		bottom = std::max(bottom, ImGui::GetCursorPosY());
+		ImGui::SetCursorPos(ImVec2(x + px(cw + gap), top));
+		ImGui::BeginGroup();
+		SectionHeader("Base stations", cw);
+		const bool has = s.locked || s.nfit > 0 || s.yaw_deg != 0;
+		if (s.nst <= 0) TextWrapped(F.regular, 13, P.textMuted, cw, "None in SteamVR yet. Turn on a tracker or controller.");
+		for (int i = 0; i < std::clamp(s.nst, 0, 8); ++i)
+		{
+			const auto& st = s.st[i];
+			ImGui::SetCursorPosX(x + px(cw + gap));
+			TextWrapped(F.semibold, 13, st.last_seen >= 0 && st.last_seen < 15 ? P.green : P.textMuted, cw, bounded(st.serial).c_str());
+			if (st.anchor || st.measured) Text(F.regular, 12, P.link, st.anchor ? "Anchor" : "Measured");
+			std::string seen = st.last_seen < 0 ? loc::tr("Not seen yet") : st.last_seen < 1.5 ? loc::tr("Seen now")
+				: format("Seen %.0f s ago", st.last_seen);
+			TextWrapped(F.regular, 12, P.textMuted, cw, seen.c_str());
+			if (has) Text(F.regular, 12, P.textMuted, format("%d sightings", st.support).c_str());
+			if (st.dist > 0) Text(F.regular, 12, P.textMuted, format("%.1f m away", st.dist).c_str());
+			VSpace(12);
+		}
+		ImGui::EndGroup();
+		bottom = std::max(bottom, ImGui::GetCursorPosY());
+		ImGui::SetCursorPos(ImVec2(x + px(2 * (cw + gap)), top));
+		ImGui::BeginGroup();
+		SectionHeader("Camera fit", cw);
+		row("Lock", s.locked ? loc::tr("Locked") : loc::tr("Not locked"));
+		row("Median sighting error", has && s.med_deg >= 0 ? format("%.2f deg", s.med_deg) : "");
+		row("Yaw", has ? format("%+.2f deg", s.yaw_deg) : "");
+		row("Offset", has ? format("%.2f, %.2f, %.2f m", s.t[0], s.t[1], s.t[2]) : "");
+		row("Sightings used", has ? format("%d", s.nfit) : "");
+		row("Since acquired", s.locked_for >= 0 ? format("%.0f s", s.locked_for) : "");
+		row("Settling", s.lag_cm > .05 ? format("%.1f cm to go", s.lag_cm) : has ? loc::tr("Done") : "");
+		ImGui::EndGroup();
+		bottom = std::max(bottom, ImGui::GetCursorPosY());
+		ImGui::SetCursorPos(ImVec2(x, bottom + px(12)));
+		SectionHeader("Recent camera log", w);
+		for (uint32_t i = 0; i < std::min(s.nlog, 8u); ++i)
+			TextWrapped(F.mono, 11.5f, i ? P.textMuted : P.text, w, bounded(s.log[(s.nlog - 1 - i) % 8]).c_str());
+		if (!s.nlog) text("No recent messages.", P.textMuted);
+	};
+	page();
+	if (commandFailed) text("Camera command could not be sent. Check that the driver is still running and try again.", P.danger);
+
+	ImGui::SetNextWindowSize(ImVec2(px(460), 0), ImGuiCond_Always);
+	if (ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar))
+	{
+		Text(F.semibold, 18, P.textStrong, "Force recalibrate?");
+		VSpace(12);
+		TextWrapped(F.regular, 13, P.text, 420,
+			"This discards every learned and saved camera alignment for this headset and starts over.");
+		VSpace(16);
+		ButtonOpts danger; danger.kind = ButtonKind::Danger; danger.enabled = eligible && sameTarget;
+		if (Button("Force recalibrate", danger))
+		{
+			commandFailed = !camera.Send(QLHS_CMD_RECALIBRATE, &confirmationTarget);
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if (Button("Cancel")) ImGui::CloseCurrentPopup();
+		if (!sameTarget) TextWrapped(F.regular, 12, P.yellow, 420, "Camera status changed or became unavailable. Cancel and try again.");
+		ImGui::EndPopup();
+	}
 }
 
 void UserInterface::RenderLighthouse()

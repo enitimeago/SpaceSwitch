@@ -166,3 +166,6 @@ add_dependencies(qlhs_dll_watch_test qlhs_standalone_fixture)
 
 add_executable(qlhs_policy_test tests/AlignmentPolicyTest.cpp)
 target_include_directories(qlhs_policy_test PRIVATE include/driver include/shared)
+
+add_executable(qlhs_camera_status_test tests/CameraStatusTest.cpp)
+target_include_directories(qlhs_camera_status_test PRIVATE include/overlay)

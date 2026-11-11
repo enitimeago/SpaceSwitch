@@ -43,7 +43,7 @@ public:
 	void SetOverlayInput(bool overlayInput) { overlayInput_ = overlayInput; }
 
 private:
-	enum class Tab { Calibration, Preview, Smoothing, Lighthouse, Settings };
+	enum class Tab { Calibration, Preview, Smoothing, Lighthouse, Camera, Settings };
 
 	struct Status
 	{
@@ -63,6 +63,7 @@ private:
 	void RenderCalibration(const Status& status);
 	void RenderPreview();
 	void RenderLighthouse();
+	void RenderCamera();
 	void RenderEdit(const Status& status);
 	void RenderSmoothing();
 	void RenderSettings();
