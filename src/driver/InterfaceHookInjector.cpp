@@ -23,7 +23,7 @@ static void DetourTrackedDevicePoseUpdated005(void* _this, uint32_t unWhichDevic
 		return;
 	}
 	auto pose = newPose;
-	if (g_server.HandleDevicePoseUpdated(unWhichDevice, pose))
+	if (g_server.RouteDevicePose(unWhichDevice, pose))
 	{
 		TrackedDevicePoseUpdatedHook005.originalFunc(_this, unWhichDevice, pose, unPoseStructSize);
 	}
@@ -37,11 +37,13 @@ static void DetourTrackedDevicePoseUpdated006(void* _this, uint32_t unWhichDevic
 		return;
 	}
 	auto pose = newPose;
-	if (g_server.HandleDevicePoseUpdated(unWhichDevice, pose))
+	if (g_server.RouteDevicePose(unWhichDevice, pose))
 	{
 		TrackedDevicePoseUpdatedHook006.originalFunc(_this, unWhichDevice, pose, unPoseStructSize);
 	}
 }
+
+static bool pose005Ready = false, pose006Ready = false;
 
 static void *DetourGetGenericInterface(void* _this, const char *pchInterfaceVersion, vr::EVRInitError *peError)
 {
@@ -49,38 +51,52 @@ static void *DetourGetGenericInterface(void* _this, const char *pchInterfaceVers
 	auto originalInterface = GetGenericInterfaceHook.originalFunc(_this, pchInterfaceVersion, peError);
 
 	std::string iface(pchInterfaceVersion);
-	if (iface == "IVRServerDriverHost_005")
+	if (originalInterface && iface == "IVRServerDriverHost_005")
 	{
 		if (!IHook::Exists(TrackedDevicePoseUpdatedHook005.name))
 		{
-			TrackedDevicePoseUpdatedHook005.CreateHookInObjectVTable(originalInterface, 1, &DetourTrackedDevicePoseUpdated005);
-			IHook::Register(&TrackedDevicePoseUpdatedHook005);
+			pose005Ready = TrackedDevicePoseUpdatedHook006.MatchesTarget(originalInterface, 1);
+			if (!pose005Ready && TrackedDevicePoseUpdatedHook005.CreateHookInObjectVTable(originalInterface, 1, &DetourTrackedDevicePoseUpdated005)) {
+				IHook::Register(&TrackedDevicePoseUpdatedHook005); pose005Ready = true;
+			}
 		}
 	}
-	else if (iface == "IVRServerDriverHost_006")
+	else if (originalInterface && iface == "IVRServerDriverHost_006")
 	{
 		if (!IHook::Exists(TrackedDevicePoseUpdatedHook006.name))
 		{
-			TrackedDevicePoseUpdatedHook006.CreateHookInObjectVTable(originalInterface, 1, &DetourTrackedDevicePoseUpdated006);
-			IHook::Register(&TrackedDevicePoseUpdatedHook006); 
+			pose006Ready = TrackedDevicePoseUpdatedHook005.MatchesTarget(originalInterface, 1);
+			if (!pose006Ready && TrackedDevicePoseUpdatedHook006.CreateHookInObjectVTable(originalInterface, 1, &DetourTrackedDevicePoseUpdated006)) {
+				IHook::Register(&TrackedDevicePoseUpdatedHook006); pose006Ready = true;
+			}
 		}
 	}
 
 	return originalInterface;
 }
 
-void InjectHooks(vr::IVRDriverContext *pDriverContext)
+bool InjectHooks(vr::IVRDriverContext *pDriverContext)
 {
 	auto err = MH_Initialize();
 	if (err == MH_OK)
 	{
-		GetGenericInterfaceHook.CreateHookInObjectVTable(pDriverContext, 0, &DetourGetGenericInterface);
+		if (!GetGenericInterfaceHook.CreateHookInObjectVTable(pDriverContext, 0, &DetourGetGenericInterface)) { MH_Uninitialize(); return false; }
 		IHook::Register(&GetGenericInterfaceHook);
+		return true;
 	}
 	else
 	{
 		LOG("MH_Initialize error: %s", MH_StatusToString(err));
+		return false;
 	}
+}
+
+bool EnsurePoseHooks(vr::IVRDriverContext* context)
+{
+	vr::EVRInitError error;
+	auto host005 = context->GetGenericInterface("IVRServerDriverHost_005", &error);
+	auto host006 = context->GetGenericInterface("IVRServerDriverHost_006", &error);
+	return (host005 || host006) && (!host005 || pose005Ready) && (!host006 || pose006Ready);
 }
 
 void DisableHooks()

@@ -78,6 +78,15 @@ namespace universe
 		std::function<void(const std::string&)> log;
 		std::string path = "spacesync_lock.txt";
 
+        // Ownership gate is separate from the user's enabled preference.
+        void SetEnabled(bool on) {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (ownerEnabled == on) return;
+            ownerEnabled = on;
+            for (auto& d : devs) d = Dev{};
+            universeFix = Frame{};
+        }
+
 		void configure(bool on, bool calibrating, uint32_t command)
 		{
 			std::lock_guard<std::mutex> lock(mutex);
@@ -133,7 +142,7 @@ namespace universe
 			bool valid = pose.poseIsValid;
 
 			Frame out = raw;
-			bool active = enabled && !paused && !refs.empty() && loaded;
+			bool active = ownerEnabled && enabled && !paused && !refs.empty() && loaded;
 			if (valid)
 			{
 				bool fresh = d.primed && d.lastValid && now - d.lastT < 0.1;
@@ -291,6 +300,7 @@ namespace universe
 		Dev devs[vr::k_unMaxTrackedDeviceCount];
 		std::map<std::string, Frame> refs;
 		Frame universeFix;
+		bool ownerEnabled = true;
 		bool enabled = false;
 		bool paused = false;
 		bool loaded = false;

@@ -62,6 +62,8 @@ public:
 		return true;
 	}
 
+	bool MatchesTarget(void* object, int slot) const { return enabled && targetFunc == (*static_cast<void***>(object))[slot]; }
+
 	void Destroy()
 	{
 		if (enabled)

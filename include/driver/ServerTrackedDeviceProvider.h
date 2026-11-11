@@ -11,6 +11,7 @@
 #include "StayAligned.h"
 #include "UniverseProbe.h"
 #include "UniverseLock.h"
+#include "QuestLHSyncEmbedded.h"
 
 #include <openvr_driver.h>
 
@@ -34,7 +35,7 @@ public:
 	virtual const char * const *GetInterfaceVersions() { return vr::k_InterfaceVersions; }
 
 	/** Allows the driver do to some work in the main loop of the server. */
-	virtual void RunFrame() { }
+	virtual void RunFrame() { qlhs::RunFrame(); }
 
 	/** Returns true if the driver wants to block Standby mode. */
 	virtual bool ShouldBlockStandbyMode() { return false; }
@@ -56,9 +57,12 @@ public:
 	void SetOneEuro(const protocol::SetOneEuro &cmd);
 	void SetUniverseLock(const protocol::SetUniverseLock &cmd);
 	void GetStatus(protocol::DriverStatus &status);
+	bool RouteDevicePose(uint32_t openVRID, vr::DriverPose_t &pose);
 	bool HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
 
 private:
+	std::recursive_mutex alignmentMutex;
+	alignment::Owner poseOwner = alignment::Owner::SpaceSync;
 	// confidence 0..1 = how much this sample may move the drift estimate.
 	void UpdateDrift(const vr::HmdQuaternion_t &correctedRotation, const double (&correctedPosition)[3],
 		const vr::HmdQuaternion_t &rawRotation, const double (&rawPosition)[3], double confidence, double quality = 1.0);

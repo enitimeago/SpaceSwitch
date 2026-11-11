@@ -1,5 +1,14 @@
 {
-	"driver_spacesync": {
-		"loadPriority": 9999
-	}
+    "driver_spacesync": {
+        "loadPriority": 9999
+    },
+    "driver_questlhsync": {
+        "enable": true,
+        "host": "",
+        "headset": "",
+        "anyHmd": false,
+        "record": false,
+        "gravity": true,
+        "steadyStations": true
+    }
 }

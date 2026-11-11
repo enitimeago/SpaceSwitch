@@ -49,7 +49,14 @@ vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriver
   	trackerFilter.translation.SetR(1.0e-5);
 	trackerFilter.translation.SetAdaptiveGain(4.0);
 
-	InjectHooks(pDriverContext);
+	if (!InjectHooks(pDriverContext)) return vr::VRInitError_Driver_Failed;
+	// Install eagerly too: lighthouse may already have cached the host before our context hook.
+	if (!EnsurePoseHooks(pDriverContext)) {
+		LOG("Pose hooks unavailable; refusing to initialise alignment engines");
+		DisableHooks();
+		return vr::VRInitError_Driver_Failed;
+	}
+	qlhs::Init(pDriverContext);
 	server.Run();
 
 	return vr::VRInitError_None;
@@ -58,16 +65,19 @@ vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriver
 void ServerTrackedDeviceProvider::Cleanup()
 {
 	LOG("SpaceSync driver unloaded");
-	CloseLogFile();
 
 	TRACE("ServerTrackedDeviceProvider::Cleanup()");
 	server.Stop();
+	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
+	qlhs::Cleanup();
 	DisableHooks();
+	CloseLogFile();
 	VR_CLEANUP_SERVER_DRIVER_CONTEXT();
 }
 
 void ServerTrackedDeviceProvider::SetDeviceTransform(const protocol::SetDeviceTransform& newTransform)
 {
+	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	if (newTransform.openVRID >= vr::k_unMaxTrackedDeviceCount)
 		return;
 
@@ -88,6 +98,7 @@ void ServerTrackedDeviceProvider::SetDeviceTransform(const protocol::SetDeviceTr
 
 void ServerTrackedDeviceProvider::SetHmdTracker(const protocol::SetHmdTracker& cmd)
 {
+	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	const bool wasEnabled = hmdTracker.enabled.load(std::memory_order_acquire);
 	if (!cmd.enabled)
 		hmdTracker.enabled.store(false, std::memory_order_release);
@@ -289,12 +300,14 @@ void ServerTrackedDeviceProvider::UpdateEffectiveOffsets()
 
 void ServerTrackedDeviceProvider::SetSlamSync(const protocol::SetSlamSync& cmd)
 {
+	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	if (cmd.openVRID < vr::k_unMaxTrackedDeviceCount)
 		slamSync[cmd.openVRID] = cmd.enabled;
 }
 
 void ServerTrackedDeviceProvider::SetOneEuro(const protocol::SetOneEuro& cmd)
 {
+	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	auto toParams = [](const protocol::OneEuroParams& p) {
 		oneeuro::Params out;
 		out.minCutoff = p.minCutoff < 0.01 ? 0.01 : p.minCutoff;
@@ -353,6 +366,7 @@ void ServerTrackedDeviceProvider::SetOneEuro(const protocol::SetOneEuro& cmd)
 
 void ServerTrackedDeviceProvider::SetUniverseLock(const protocol::SetUniverseLock& cmd)
 {
+	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	if (!universeLock.log)
 		universeLock.log = [](const std::string& s) { LOG("%s", s.c_str()); };
 	universeLock.configure(cmd.enabled, cmd.calibrating, cmd.command);
@@ -1034,6 +1048,26 @@ void ServerTrackedDeviceProvider::NoteTrackerState(bool trackerOK, bool usingSla
 	st.wasOK = trackerOK;
 	st.wasFallback = usingSlam;
 	st.lastResult = tp.eTrackingResult;
+}
+
+bool ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
+{
+ std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
+ const auto camera = qlhs::Pose(id, pose); // Always sees the original sample first.
+ if (alignment::ResetSpaceSync(poseOwner, camera.owner)) {
+   for (auto& tf : transforms) tf.enabled = false;
+   protocol::SetHmdTracker off{};
+   off.enabled = false;
+   SetHmdTracker(off);
+   noTrackerKeep.valid = false;
+   stayWanted = false;
+   stayRunning = false;
+   universeLock.SetEnabled(camera.owner == alignment::Owner::SpaceSync);
+   poseOwner = camera.owner;
+ }
+ if (!camera.forwarded) return false;
+ if (camera.owner != alignment::Owner::SpaceSync) return true;
+ return HandleDevicePoseUpdated(id, pose);
 }
 
 bool ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t& pose)

@@ -27,15 +27,18 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # Include rest of the CMake bindings
 add_subdirectory(3rdparty)
 
-# QuestLHSync engine and upstream link-check tools; keep the subtree unmodified.
+# QuestLHSync engine and upstream link-check tools.
 set(QLHS_ROOT "${CMAKE_SOURCE_DIR}/3rdparty/QuestLHSync")
 add_library(questlhsync_engine STATIC
+    "${QLHS_ROOT}/src/driver/driver_main.cpp"
     "${QLHS_ROOT}/src/driver/sync.cpp"
     "${QLHS_ROOT}/src/driver/net.cpp"
     "${QLHS_ROOT}/src/driver/gravity.cpp"
     "${QLHS_ROOT}/src/driver/relations.cpp"
 )
 set_target_properties(questlhsync_engine PROPERTIES CXX_STANDARD 17)
+target_compile_definitions(questlhsync_engine PRIVATE QLHS_EMBEDDED)
+target_include_directories(questlhsync_engine PRIVATE "${CMAKE_SOURCE_DIR}/include/driver")
 target_compile_definitions(questlhsync_engine PUBLIC
     NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(questlhsync_engine PUBLIC
@@ -113,6 +116,7 @@ if (WIN32)
 endif()
 
 add_library(driver_spacesync SHARED
+    "src/driver/QuestLHSyncEmbedded.cpp"
     "src/driver/Main.cpp"
     "src/driver/ServerTrackedDeviceProvider.cpp"
     "src/driver/IPCServer.cpp"
@@ -125,6 +129,7 @@ add_library(driver_spacesync SHARED
 target_compile_features(driver_spacesync PRIVATE cxx_std_20)
 
 target_include_directories(driver_spacesync PRIVATE
+    "${QLHS_ROOT}/src/driver"
     "${CMAKE_SOURCE_DIR}/include/driver"
     "${CMAKE_SOURCE_DIR}/include/shared"
 )
@@ -137,3 +142,10 @@ target_link_libraries(driver_spacesync PRIVATE
 
 set_property(TARGET driver_spacesync PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 set_target_properties(driver_spacesync PROPERTIES PREFIX "")
+
+add_executable(qlhs_ownership_test tests/AlignmentOwnershipTest.cpp)
+target_include_directories(qlhs_ownership_test PRIVATE include/driver)
+
+add_executable(qlhs_installation_test tests/QuestLHSyncInstallationTest.cpp)
+target_include_directories(qlhs_installation_test PRIVATE include/driver "${QLHS_ROOT}/src/driver")
+target_link_libraries(qlhs_installation_test PRIVATE OpenVR::Driver)

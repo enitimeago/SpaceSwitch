@@ -34,6 +34,12 @@
 #include "relations.h"
 #include "sync.h"
 
+#ifdef QLHS_EMBEDDED
+#include "QuestLHSyncEmbedded.h"
+// Serialises publication with the external-driver backstop. Never held while joining.
+static std::recursive_mutex g_embedded_m;
+static bool g_embedded_on = false, g_embedded_gravity = true;
+#endif
 static const char *kSection = "driver_questlhsync";
 
 // ---------------------------------------------------------------- logging
@@ -214,6 +220,8 @@ static bool Apply(uint32_t id, vr::DriverPose_t &p) {
   return true;
 }
 
+#ifdef QLHS_EMBEDDED
+#else
 using PoseFn = void (*)(void *, uint32_t, const vr::DriverPose_t &, uint32_t);
 static PoseFn g_orig[2];
 static void *g_target[2], *g_detour[2];
@@ -260,6 +268,7 @@ static void UnhookHost() {
     }
   }
 }
+#endif
 
 // ---------------------------------------------------------------- status shared memory
 static std::mutex g_stlog_m;
@@ -302,7 +311,10 @@ static std::string StreamerName(const std::string &driver) {
 class Provider : public vr::IServerTrackedDeviceProvider {
  public:
   vr::EVRInitError Init(vr::IVRDriverContext *ctx) override {
+#ifdef QLHS_EMBEDDED
+#else
     VR_INIT_SERVER_DRIVER_CONTEXT(ctx);
+#endif
     dir_ = DataDir();
     {
       std::lock_guard<std::mutex> g(g_log_m);
@@ -331,9 +343,12 @@ class Provider : public vr::IServerTrackedDeviceProvider {
         [](double t, const std::string &s) { if (g_sync) g_sync->Rec(t, "%s", s.c_str()); });
     link_->SetMemory(dir_ + "\\headset.txt");
     ReadSettings();
+#ifdef QLHS_EMBEDDED
+#else
     if (MH_Initialize() != MH_OK) { Log("MH_Initialize failed"); return vr::VRInitError_None; }
     HookHost("IVRServerDriverHost_006", 0, (void *)&Detour<0>);
     HookHost("IVRServerDriverHost_005", 1, (void *)&Detour<1>);
+#endif
     rel_done_ = !steady_ || g_rel->Hook();  // the lighthouse driver loads first; if not, the worker retries
     link_->Start();
     run_ = true;
@@ -346,14 +361,23 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     if (worker_.joinable()) worker_.join();
     if (g_gravity) g_gravity->Stop();
     if (link_) link_->Stop();
+#ifdef QLHS_EMBEDDED
+#else
     for (int j = 0; j < 2; j++)
       if (g_target[j]) MH_DisableHook(g_target[j]);
+#endif
     if (g_rel) { g_rel->Unhook(); g_rel->Flush(true); }
+#ifdef QLHS_EMBEDDED
+#else
     MH_Uninitialize();
+#endif
     if (g_sync) g_sync->SetRecord(nullptr);
     Log("QuestLHSync driver stopped");
     // g_sync and the mappings stay: a late pose update on another thread may still touch them while vrserver exits
+#ifdef QLHS_EMBEDDED
+#else
     VR_CLEANUP_SERVER_DRIVER_CONTEXT();
+#endif
   }
 
   const char *const *GetInterfaceVersions() override { return vr::k_InterfaceVersions; }
@@ -468,6 +492,10 @@ class Provider : public vr::IServerTrackedDeviceProvider {
   void EnterStandby() override {}
   void LeaveStandby() override {}
 
+#ifdef QLHS_EMBEDDED
+  bool EmbeddedConnecting() { return !wired_ && link_ && (link_->state() == HeadsetLink::kConnecting || link_->state() == HeadsetLink::kConnected); }
+  bool EmbeddedSteady() const { return steady_; }
+#endif
  private:
   HANDLE map_ = nullptr;
   unsigned tick_ = 0;
@@ -507,9 +535,16 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     if (e == vr::VRSettingsError_None) link_->SetPreferred(pref);
     bool grav = s->GetBool(kSection, "gravity", &e);  // levelling by resting devices' gravity (gravity.h); on unset
     g_gravity->SetEnabled(e != vr::VRSettingsError_None || grav);
+#ifdef QLHS_EMBEDDED
+    g_embedded_gravity = e != vr::VRSettingsError_None || grav;
+    g_gravity->SetEnabled(false);
+#endif
     bool steady = s->GetBool(kSection, "steadyStations", &e);  // base station moves averaged (relations.h); on unset
     steady_ = e != vr::VRSettingsError_None || steady;
     g_rel->SetEnabled(steady_);
+#ifdef QLHS_EMBEDDED
+    g_rel->SetEnabled(false);
+#endif
     bool rec = s->GetBool(kSection, "record", &e);
     SetRecording(e == vr::VRSettingsError_None && rec);
   }
@@ -545,6 +580,8 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     Log(std::string("recording to recordings\\") + b);
   }
 
+#ifdef QLHS_EMBEDDED
+#else
   void LaunchOverlay() {
     HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, QLHS_OVERLAY_MUTEX);
     if (m) { CloseHandle(m); return; }
@@ -570,6 +607,7 @@ class Provider : public vr::IServerTrackedDeviceProvider {
   }
 
   static void HmdDriverFactoryAnchor() {}
+#endif
 
   void Stations() {
     std::map<std::string, std::pair<V3, M3>> raw;
@@ -682,20 +720,31 @@ class Provider : public vr::IServerTrackedDeviceProvider {
   void StandDown() {
     stood_down_ = true;
     link_->Stop();
+#ifdef QLHS_EMBEDDED
+#else
     g_gravity->Stop();
     g_rel->Unhook();
     UnhookHost();
+#endif
   }
 
   void Worker() {
     started_ = QpcNow();
     while (run_) {
+#ifdef QLHS_EMBEDDED
+      Sleep(50);
+      std::lock_guard<std::recursive_mutex> embeddedLock(g_embedded_m);
+      if (qlhs::ExternalLoaded()) { qlhs::EngineEnabled(false); continue; }
+#endif
       double now = QpcNow();
       if (wired_) {  // only the status goes on, which closes a dashboard already open
         if (!stood_down_) StandDown();
       g_hide.store(false);
         if (now - last_status_ >= 0.25) { last_status_ = now; Publish(now); }
+#ifdef QLHS_EMBEDDED
+#else
         Sleep(50);
+#endif
         continue;
       }
       link_->SetWanted(g_hmd.load() >= 0);
@@ -705,6 +754,9 @@ class Provider : public vr::IServerTrackedDeviceProvider {
       WriteXf(xf);
       g_hide.store(!xf.active && link_->state() == HeadsetLink::kConnected);
       if (xf.active) g_unplaced.store(0);
+#ifdef QLHS_EMBEDDED
+      qlhs::EngineEnabled(alignment::Decide(qlhs::EngineState()) == alignment::Owner::Camera);
+#endif
       if (now - last_gravity_ >= 1) {
         last_gravity_ = now;
         Gravity::Ref ref;
@@ -716,19 +768,65 @@ class Provider : public vr::IServerTrackedDeviceProvider {
       if (!rel_done_ && now - started_ < 60) rel_done_ = g_rel->Hook();
       g_rel->Flush();
       if (now - last_status_ >= 0.25) { last_status_ = now; Publish(now); }
+#ifdef QLHS_EMBEDDED
+#else
       if (!overlay_started_ && !wired_ && now - started_ > 2 && !vr::VRServerDriverHost()->IsExiting()) {
         overlay_started_ = true;
         LaunchOverlay();
       }
+#endif
+#ifdef QLHS_EMBEDDED
+#else
       Sleep(50);
+#endif
     }
   }
 };
 
+#ifdef QLHS_EMBEDDED
+// Intentionally retained, as are upstream pose globals, for late shutdown callbacks.
+static Provider &g_provider = *new Provider;
+#else
 static Provider g_provider;
+#endif
 
+#ifdef QLHS_EMBEDDED
+namespace qlhs {
+void EngineInit(vr::IVRDriverContext *ctx) { g_provider.Init(ctx); }
+void EngineCleanup() {
+  { std::lock_guard<std::recursive_mutex> l(g_embedded_m); g_off = true; EngineEnabled(false); }
+  g_provider.Cleanup();
+}
+void EngineRunFrame() { std::lock_guard<std::recursive_mutex> l(g_embedded_m); g_provider.RunFrame(); }
+alignment::Inputs EngineState() {
+  std::lock_guard<std::recursive_mutex> l(g_embedded_m);
+  Xf x{};
+  bool holding = ReadXf(x);
+  // Worker supplies connection state separately below; transform and hiding survive Pause/link loss.
+  return {true, false, alignment::Method::Automatic, g_provider.EmbeddedConnecting(), g_hide.load(), holding && !g_off.load()};
+}
+void EngineEnabled(bool on) {
+  std::lock_guard<std::recursive_mutex> l(g_embedded_m);
+  g_embedded_on = on && !g_off.load();
+  if (g_gravity) g_gravity->SetEnabled(g_embedded_on && g_embedded_gravity);
+  if (g_rel) g_rel->SetEnabled(g_embedded_on && g_provider.EmbeddedSteady());
+}
+PoseResult EnginePose(uint32_t id, vr::DriverPose_t &p) {
+  std::lock_guard<std::recursive_mutex> l(g_embedded_m);
+  if (ExternalLoaded()) { EngineEnabled(false); return {alignment::Owner::External, false, true}; }
+  // Feed raw samples even while searching; only the owner may publish a changed pose.
+  auto candidate = p;
+  bool changed = Apply(id, candidate);
+  bool owns = alignment::Decide(EngineState()) == alignment::Owner::Camera;
+  EngineEnabled(owns);
+  if (owns && changed) p = candidate;
+  return {alignment::Decide(EngineState()), owns && changed, true};
+}
+}
+#else
 extern "C" __declspec(dllexport) void *HmdDriverFactory(const char *name, int *ret) {
   if (strcmp(name, vr::IServerTrackedDeviceProvider_Version) == 0) return &g_provider;
   if (ret) *ret = vr::VRInitError_Init_InterfaceNotFound;
   return nullptr;
 }
+#endif
