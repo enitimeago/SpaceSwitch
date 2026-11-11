@@ -13,8 +13,11 @@
 
 namespace protocol
 {
-	const uint32_t Version = 19;
+	const uint32_t Version = 20;
 
+	enum class AlignmentMethod { Automatic, Cameras, SpaceSync };
+	enum class AlignmentOwner { Nobody, SpaceSync, Camera, External };
+	struct AlignmentPolicy { AlignmentMethod method; char serial[256]; };
 	enum RequestType
 	{
 		RequestInvalid,
@@ -25,6 +28,7 @@ namespace protocol
 		RequestSetOneEuro,
 		RequestGetStatus,
 		RequestSetUniverseLock,
+		RequestAlignmentPolicy,
 	};
 
 	enum ResponseType
@@ -129,6 +133,9 @@ namespace protocol
 
 	struct DriverStatus
 	{
+		AlignmentOwner alignmentOwner;
+		int cameraInitReason;
+		bool cameraRestartRequired;
 		bool driftValid;
 		bool mountShiftSuspected;
 		double tiltDeg;
@@ -176,6 +183,7 @@ namespace protocol
 			SetSlamSync setSlamSync;
 			SetOneEuro setOneEuro;
 			SetUniverseLock setUniverseLock;
+			AlignmentPolicy alignmentPolicy;
 		};
 
 		Request() : type(RequestInvalid) { }

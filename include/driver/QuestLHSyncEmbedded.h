@@ -5,6 +5,11 @@
 namespace qlhs {
 enum class InitReason { Running, Disabled, Installed, Loaded, Unreadable, Stopped };
 struct PoseResult { alignment::Owner owner; bool modified; bool forwarded; };
+void SetMethod(alignment::Method);
+alignment::Method SelectedMethod();
+void HeadsetChanged();
+bool RestartRequired();
+alignment::Owner CurrentOwner();
 void Init(vr::IVRDriverContext*);
 void Cleanup();
 void RunFrame();

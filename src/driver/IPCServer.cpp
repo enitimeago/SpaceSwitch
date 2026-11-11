@@ -9,6 +9,10 @@ void IPCServer::HandleRequest(const protocol::Request &request, protocol::Respon
 {
 	switch (request.type)
 	{
+	case protocol::RequestAlignmentPolicy:
+		driver->SetAlignmentPolicy(request.alignmentPolicy);
+		response.type = protocol::ResponseSuccess;
+		break;
 	case protocol::RequestHandshake:
 		response.type = protocol::ResponseHandshake;
 		response.protocol.version = protocol::Version;

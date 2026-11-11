@@ -118,8 +118,19 @@ static void ParseHeadset(CalibrationContext &ctx, picojson::object obj)
 	ctx.validProfile = false;
 	ctx.targetTrackingSystem = obj["target_tracking_system"].get<std::string>();
 
-	ctx.hmdSerial = EntryString(obj, "hmd_serial");
+	ctx.alignmentMethod = protocol::AlignmentMethod::Automatic;
+ if (obj["alignmentMethod"].is<double>()) {
+  int m = (int)obj["alignmentMethod"].get<double>();
+  if (m >= 0 && m <= 2) ctx.alignmentMethod = static_cast<protocol::AlignmentMethod>(m);
+ }
+ ctx.hmdSerial = EntryString(obj, "hmd_serial");
 	ctx.hmdModel = EntryString(obj, "hmd_model");
+ if (obj["alignment_only"].is<bool>() && obj["alignment_only"].get<bool>()) {
+  auto method = ctx.alignmentMethod;
+  auto serial = ctx.hmdSerial, model = ctx.hmdModel;
+  ctx.Clear(); ctx.alignmentMethod = method; ctx.hmdSerial = serial; ctx.hmdModel = model;
+  ctx.hmdSystem = EntryString(obj, "hmd_system"); return;
+ }
 	ctx.hmdSystem = EntryString(obj, "hmd_system");
 	if (obj["tracker_serial"].is<std::string>())
 		ctx.trackerSerial = obj["tracker_serial"].get<std::string>();
@@ -307,6 +318,8 @@ static picojson::object WriteHeadset(CalibrationContext &ctx)
 {
 	picojson::object profile;
 	profile["target_tracking_system"].set<std::string>(ctx.targetTrackingSystem);
+	double method = (int)ctx.alignmentMethod;
+ profile["alignmentMethod"].set<double>(method);
 	profile["hmd_serial"].set<std::string>(ctx.hmdSerial);
 	profile["hmd_model"].set<std::string>(ctx.hmdModel);
 	profile["hmd_system"].set<std::string>(ctx.hmdSystem);
@@ -575,14 +588,17 @@ void SaveProfile(CalibrationContext &ctx)
 	std::cout << "Saving profile to registry" << std::endl;
 	EnsureEntriesRead();
 
-	if (ctx.validProfile)
+	if (ctx.validProfile || !ctx.activeHeadset.empty())
 	{
+		if (!ctx.validProfile) ctx.hmdSerial = ctx.activeHeadset;
 		// Replaces this headset's entry, and an unbound one from before profiles were per headset.
 		Entries.erase(std::remove_if(Entries.begin(), Entries.end(), [&](const picojson::object &entry) {
 			std::string serial = EntryString(entry, "hmd_serial");
 			return IsSettingsOnly(entry) || serial == ctx.hmdSerial || serial.empty();
 		}), Entries.end());
-		Entries.insert(Entries.begin(), WriteHeadset(ctx));
+		auto entry = WriteHeadset(ctx);
+  entry["alignment_only"] = picojson::value(!ctx.validProfile);
+  Entries.insert(Entries.begin(), entry);
 	}
 
 	if (Entries.empty())

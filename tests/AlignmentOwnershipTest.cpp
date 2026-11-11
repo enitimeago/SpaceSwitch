@@ -31,6 +31,13 @@ int main() {
  s.holding=true; check(Decide(s)==Owner::Camera);
  s.enabled=false; check(Decide(s)==Owner::Nobody);
  s.method=Method::SpaceSync; check(Decide(s)==Owner::SpaceSync);
+ // Runtime method hand-off with a held camera alignment.
+ s = {}; s.holding = true;
+ check(Decide(s) == Owner::Camera);
+ s.method = Method::SpaceSync; check(Decide(s) == Owner::SpaceSync);
+ s.method = Method::Cameras; check(Decide(s) == Owner::Camera);
+ s.enabled = false; check(Decide(s) == Owner::Nobody);
+ s.method = Method::Automatic; check(Decide(s) == Owner::SpaceSync);
  // Exercise the production transition operation and actual OneEuro filters.
  struct Transform { bool enabled = true; double translation = 42; };
  Transform transforms[2];
@@ -60,5 +67,10 @@ int main() {
  check(filters[0].translationFilter.filter({1,0,0}, .1).v[0] == 1);
  ChangeOwner(owner, Owner::SpaceSync, transforms, filters, [] { check(false); });
  check(transforms[0].enabled); // Stable owner keeps current state.
+ // A new headset must clear the prior profile even with the same owner.
+ filters[0].translationFilter.filter({42,0,0}, .1);
+ ChangeOwner(owner, Owner::SpaceSync, transforms, filters, [] {}, true);
+ check(!transforms[0].enabled);
+ check(filters[0].translationFilter.filter({1,0,0}, .1).v[0] == 1);
  std::puts("ownership table and transitions passed");
 }

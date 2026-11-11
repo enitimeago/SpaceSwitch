@@ -58,6 +58,10 @@ public:
 	void SetOneEuro(const protocol::SetOneEuro &cmd);
 	void SetUniverseLock(const protocol::SetUniverseLock &cmd);
 	void GetStatus(protocol::DriverStatus &status);
+	void SetAlignmentPolicy(const protocol::AlignmentPolicy &);
+	std::string observedHeadset, observedIdentity;
+	bool profilePending = false, headsetResetPending = false;
+	bool ObserveHeadset();
 	bool RouteDevicePose(uint32_t openVRID, vr::DriverPose_t &pose);
 	bool HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
 

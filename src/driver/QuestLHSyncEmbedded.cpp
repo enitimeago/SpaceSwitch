@@ -17,6 +17,8 @@ namespace {
 std::atomic<InitReason> reason{InitReason::Stopped};
 std::atomic<bool> started{false};
 bool enabled = true;
+std::atomic<alignment::Method> method{alignment::Method::Automatic};
+std::atomic<bool> restartRequired{false};
 InitReason InspectDisk() {
   PWSTR local = nullptr;
   if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return InitReason::Unreadable;
@@ -25,6 +27,17 @@ InitReason InspectDisk() {
   try { return InspectRegistration(path); }
   catch (...) { return InitReason::Unreadable; }
 }
+}
+void SetMethod(alignment::Method value) { method = value; }
+alignment::Method SelectedMethod() { return restartRequired ? alignment::Method::SpaceSync : method.load(); }
+void HeadsetChanged() { restartRequired = true; if (started) EngineEnabled(false); }
+bool RestartRequired() { return restartRequired; }
+alignment::Owner CurrentOwner() {
+ if (ExternalLoaded()) return alignment::Owner::External;
+ auto state = started && reason == InitReason::Running ? EngineState() : alignment::Inputs{enabled};
+ state.method = method.load();
+ if (restartRequired) state.enabled = false;
+ return alignment::Decide(state);
 }
 InitReason Reason() { return reason.load(); }
 bool ExternalLoaded() {
@@ -75,6 +88,6 @@ PoseResult Pose(uint32_t id, vr::DriverPose_t& pose) {
   if (reason == InitReason::Stopped) return {alignment::Owner::Nobody, false, true};
   if (ExternalLoaded()) { if (started) EngineEnabled(false); return {alignment::Owner::External, false, true}; }
   if (started && reason == InitReason::Running) return EnginePose(id, pose);
-  return {alignment::Decide({enabled}), false, true};
+  return {CurrentOwner(), false, true};
 }
 }

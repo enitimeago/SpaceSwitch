@@ -800,7 +800,7 @@ class Provider : public vr::IServerTrackedDeviceProvider {
       g_hide.store(!xf.active && link_->state() == HeadsetLink::kConnected);
       if (xf.active) g_unplaced.store(0);
 #ifdef QLHS_EMBEDDED
-      qlhs::EngineEnabled(alignment::Decide(qlhs::EngineState()) == alignment::Owner::Camera);
+      qlhs::EngineEnabled(qlhs::CurrentOwner() == alignment::Owner::Camera);
 #endif
       if (now - last_gravity_ >= 1) {
         last_gravity_ = now;
@@ -848,7 +848,7 @@ alignment::Inputs EngineState() {
   Xf x{};
   bool holding = ReadXf(x);
   // Worker supplies connection state separately below; transform and hiding survive Pause/link loss.
-  return {true, false, alignment::Method::Automatic, g_provider.EmbeddedConnecting(), g_hide.load(), holding && !g_off.load()};
+  return {true, false, SelectedMethod(), g_provider.EmbeddedConnecting(), g_hide.load(), holding && !g_off.load()};
 }
 void EngineEnabled(bool on) {
   std::lock_guard<std::recursive_mutex> l(g_embedded_m);
@@ -866,15 +866,16 @@ void EngineStopEffects() noexcept {
 PoseResult EnginePose(uint32_t id, vr::DriverPose_t &p) {
   std::lock_guard<std::recursive_mutex> l(g_embedded_m);
   if (ExternalLoaded()) { EngineEnabled(false); return {alignment::Owner::External, false, true}; }
+  if (RestartRequired()) return {CurrentOwner(), false, true};
   // Feed raw samples even while searching; only the owner may publish a changed pose.
   auto candidate = p;
   bool changed = Apply(id, candidate);
-  bool owns = alignment::Decide(EngineState()) == alignment::Owner::Camera;
+  bool owns = CurrentOwner() == alignment::Owner::Camera;
   EngineEnabled(owns);
   if (!externalFence.CommitIfRunning([&] {
     if (owns && changed) p = candidate;
   })) return {alignment::Owner::External, false, true};
-  return {alignment::Decide(EngineState()), owns && changed, true};
+  return {CurrentOwner(), owns && changed, true};
 }
 }
 #else

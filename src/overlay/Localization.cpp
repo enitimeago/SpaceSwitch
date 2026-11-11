@@ -18,6 +18,17 @@ namespace loc
 		};
 
 		const Entry kTable[] = {
+ {"Select SpaceSync alignment method to calibrate.", "キャリブレーションには SpaceSync 方式を選択してください。", "请选用 SpaceSync 对齐方式进行校准。"},
+ {"External QuestLHSync is idle or its status is unavailable.", "単体版 QuestLHSync は待機中、または状態を取得できません。", "独立版 QuestLHSync 空闲或无法获取状态。"},
+{"Alignment method", "位置合わせ方式", "对齐方式"},
+{"Automatic", "自動", "自动"},
+{"Cameras", "カメラ", "摄像头"},
+{"SpaceSync", "SpaceSync", "SpaceSync"},
+{"Cameras disabled by driver_questlhsync.enable. Restart SteamVR after enabling.", "driver_questlhsync.enable によりカメラが無効です。有効にして SteamVR を再起動してください。", "driver_questlhsync.enable 已禁用摄像头。启用后请重启 SteamVR。"},
+{"Built-in cameras unavailable. Unregister standalone QuestLHSync and restart SteamVR; check the driver log.", "内蔵カメラを利用できません。単体版 QuestLHSync の登録を解除して SteamVR を再起動し、ドライバーログを確認してください。", "内置摄像头不可用。请取消独立版 QuestLHSync 的注册并重启 SteamVR，检查驱动日志。"},
+{"External QuestLHSync owns alignment; this choice has no effect.", "単体版 QuestLHSync が位置合わせを担当しているため、この選択は無効です。", "独立版 QuestLHSync 正在控制对齐，此选择无效。"},
+{"Headset changed: restart SteamVR to use cameras.", "ヘッドセットが変わりました。カメラを使うには SteamVR を再起動してください。", "头显已更换，请重启 SteamVR 以使用摄像头。"},
+{"Waiting for the headset module.", "ヘッドセットモジュールを待機中です。", "正在等待头显模块。"},
 			{ "SteamVR Running", "SteamVR 起動中", "SteamVR 运行中" },
 			{ "SteamVR Not Running", "SteamVR 未起動", "SteamVR 未运行" },
 

@@ -51,7 +51,9 @@ struct CalibrationContext
 
 	bool enabled = false;
 	bool validProfile = false;
+	protocol::AlignmentMethod alignmentMethod = protocol::AlignmentMethod::Automatic;
 	bool otherHeadset = false;        // no profile for this headset, but other headsets have one
+	bool externalCameraActive = false;
 	bool externalAligner = false;     // QuestLHSync is aligning this headset: SpaceSync stands by
 	bool lastCalibrationOk = false;   // did the last calibration run succeed
 	protocol::DriverStatus driverStatus = {};
@@ -111,6 +113,7 @@ struct CalibrationContext
 
 	void Clear()
 	{
+  alignmentMethod = protocol::AlignmentMethod::Automatic;
 		chaperone.geometry.clear();
 		chaperone.standingCenter = vr::HmdMatrix34_t();
 		chaperone.playSpaceSize = vr::HmdVector2_t();

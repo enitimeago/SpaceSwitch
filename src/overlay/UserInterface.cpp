@@ -165,8 +165,8 @@ UserInterface::Status UserInterface::BuildStatus(const VRState& state) const
 	else if (CalCtx.externalAligner)
 	{
 		// Not an error: QuestLHSync has this headset, SpaceSync stays out of its way.
-		s.headline = "QuestLHSync is aligning this headset";
-		s.detail = "Disable its SteamVR add-on to use SpaceSync";
+		s.headline = CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::Nobody ? "Waiting for the headset module." : "QuestLHSync is aligning this headset";
+  s.detail = CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External ? "External QuestLHSync owns alignment; this choice has no effect." : "Select SpaceSync alignment method to calibrate.";
 		s.color = P.textMuted;
 	}
 	else if (!CalCtx.validProfile && CalCtx.otherHeadset)
@@ -547,7 +547,7 @@ void UserInterface::RenderCalibration(const Status& status)
 	y += px(19.0f + 6.0f);
 	DrawTextCentered(dl, F.regular, 12.5f, ImVec2(c.x, y + px(6.25f)), P.textMuted,
 		!vrReady ? "Start SteamVR to calibrate"
-		: standingBy ? "QuestLHSync is aligning this headset"
+		: standingBy ? (CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::Nobody ? "Waiting for the headset module." : "QuestLHSync is aligning this headset")
 		: otherHeadsetOnly ? "Click to calibrate this headset"
 		: (calibrated ? "Click to calibrate again" : "Click to start"));
 	y += px(12.5f + 20.0f);
@@ -1400,6 +1400,21 @@ void UserInterface::RenderHeadsetProfiles(float fullW)
 {
 	VSpace(20.0f);
 	SectionHeader("Headset Profiles", fullW);
+ ImGui::TextUnformatted(loc::tr("Alignment method"));
+ const char* methods[] = {"Automatic", "Cameras", "SpaceSync"};
+ for (int i = 0; i < 3; ++i) {
+  if (i) ImGui::SameLine();
+  if (ImGui::RadioButton(loc::tr(methods[i]), (int)CalCtx.alignmentMethod == i)) {
+   CalCtx.alignmentMethod = static_cast<protocol::AlignmentMethod>(i);
+   SaveProfile(CalCtx); CalCtx.timeLastScan = 0;
+  }
+ }
+ if (CalCtx.driverStatus.cameraInitReason == 1) Hint("Cameras disabled by driver_questlhsync.enable. Restart SteamVR after enabling.", fullW);
+ if (CalCtx.driverStatus.cameraInitReason == 2 || CalCtx.driverStatus.cameraInitReason == 4) Hint("Built-in cameras unavailable. Unregister standalone QuestLHSync and restart SteamVR; check the driver log.", fullW);
+ if (CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External) Hint("External QuestLHSync owns alignment; this choice has no effect.", fullW);
+ if (CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External && !CalCtx.externalCameraActive) Hint("External QuestLHSync is idle or its status is unavailable.", fullW);
+ if (CalCtx.driverStatus.cameraRestartRequired) Hint("Headset changed: restart SteamVR to use cameras.", fullW);
+ else if (CalCtx.alignmentMethod == protocol::AlignmentMethod::Cameras && CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::Nobody) Hint("Waiting for the headset module.", fullW);
 	VSpace(12.0f);
 	Hint("Each headset keeps its own calibration and tracking settings, and SpaceSync switches to it when that headset connects. A headset without one is left untouched, so another tool can align it.", fullW);
 	VSpace(12.0f);

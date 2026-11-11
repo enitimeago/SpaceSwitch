@@ -1230,7 +1230,7 @@ namespace questlhsync
 static bool QuestLHSyncClaimsHeadset(double now)
 {
 	using namespace questlhsync;
-	static double lastUpdated = -1.0, updatedSeenAt = 0.0, releasedSince = -1.0;
+	static double lastUpdated = -1.0, updatedSeenAt = 0.0;
 	static uint32_t loggedVersion = 0;
 
 	bool present = false, claims = false;
@@ -1288,12 +1288,7 @@ static bool QuestLHSyncClaimsHeadset(double now)
 		CloseHandle(map);
 	}
 
-	// It tells "no headset of mine" before it has looked at the headset too: trusted after 2 s.
-	if (claims || !present)
-		releasedSince = -1.0;
-	else if (releasedSince < 0.0)
-		releasedSince = now;
-	return claims || (present && now - releasedSince < 2.0);
+	return claims;
 }
 
 static bool HasProfileOfOtherHeadset(const std::string &serial)
@@ -1359,7 +1354,16 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
 		SwitchHeadset(ctx, connected);
 
 	bool wasExternal = ctx.externalAligner;
-	ctx.externalAligner = QuestLHSyncClaimsHeadset(ctx.timeLastTick);
+	protocol::Request policy(protocol::RequestAlignmentPolicy);
+ policy.alignmentPolicy = {};
+ policy.alignmentPolicy.method = ctx.alignmentMethod;
+ strncpy_s(policy.alignmentPolicy.serial, connected.c_str(), _TRUNCATE);
+ Driver.SendBlocking(policy);
+ auto ownerStatus = Driver.SendBlocking(protocol::Request(protocol::RequestGetStatus));
+ if (ownerStatus.type == protocol::ResponseStatus) ctx.driverStatus = ownerStatus.status;
+ auto owner = ctx.driverStatus.alignmentOwner;
+ ctx.externalCameraActive = owner == protocol::AlignmentOwner::External && QuestLHSyncClaimsHeadset(ctx.timeLastTick);
+ ctx.externalAligner = owner != protocol::AlignmentOwner::SpaceSync;
 	if (ctx.externalAligner != wasExternal)
 		std::cerr << (ctx.externalAligner ? "QuestLHSync is aligning this headset: SpaceSync stands by"
 			: "QuestLHSync let go of this headset") << std::endl;
