@@ -297,7 +297,7 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 		{
 			ImGui::SetCursorPos(ImVec2(px(24.0f), y + px(10.0f)));
 			TextWrapped(F.semibold, 12.0f, P.yellow, W / S() - 48.0f,
-				"Standalone QuestLHSync detected: SpaceSync's built-in camera engine is idle. Close SteamVR, rerun the SpaceSync installer and accept unregistering QuestLHSync. Keep its state files.");
+				"Standalone QuestLHSync detected: SpaceSync's built-in cameras are idle. Close SteamVR. Use the SpaceSync installer for the standard location; for custom paths run vrpathreg removedriver, or move runtime-local copies out of SteamVR's drivers folder. See README: Camera setup and migration. Keep QuestLHSync state files and restart SteamVR.");
 			y = ImGui::GetCursorPosY() + px(10.0f);
 		}
 

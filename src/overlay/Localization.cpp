@@ -18,7 +18,7 @@ namespace loc
 		};
 
 		const Entry kTable[] = {
-			{ "Standalone QuestLHSync detected: SpaceSync's built-in camera engine is idle. Close SteamVR, rerun the SpaceSync installer and accept unregistering QuestLHSync. Keep its state files.", "単体版 QuestLHSync を検出したため、SpaceSync 内蔵カメラエンジンは待機中です。SteamVR を終了し、SpaceSync インストーラーを再実行して QuestLHSync の登録解除を選んでください。状態ファイルは残してください。", "检测到独立版 QuestLHSync：SpaceSync 内置摄像头引擎处于空闲状态。请关闭 SteamVR，重新运行 SpaceSync 安装程序并选择取消 QuestLHSync 注册。请保留其状态文件。" },
+			{ "Standalone QuestLHSync detected: SpaceSync's built-in cameras are idle. Close SteamVR. Use the SpaceSync installer for the standard location; for custom paths run vrpathreg removedriver, or move runtime-local copies out of SteamVR's drivers folder. See README: Camera setup and migration. Keep QuestLHSync state files and restart SteamVR.", "単体版 QuestLHSync を検出したため、SpaceSync 内蔵カメラは待機中です。SteamVR を終了してください。標準の場所なら SpaceSync インストーラーで登録を解除し、別の場所なら vrpathreg removedriver を実行してください。SteamVR 内のコピーは drivers フォルダー外へ移動してください。README の「Camera setup and migration」を参照してください。QuestLHSync の状態ファイルは残し、SteamVR を再起動してください。", "检测到独立版 QuestLHSync：SpaceSync 内置摄像头处于空闲状态。请关闭 SteamVR。标准位置可用 SpaceSync 安装程序取消注册；自定义路径请运行 vrpathreg removedriver，SteamVR 内的副本请移出 drivers 文件夹。详见 README 的“Camera setup and migration”。保留 QuestLHSync 状态文件并重启 SteamVR。" },
 			{ "Waiting for the camera driver to confirm the previous command. Controls stay disabled until its result is observed.", "前のコマンドの結果をカメラドライバーで確認中です。結果を確認するまで操作は無効です。", "正在等待摄像头驱动确认上一条命令的结果。确认前，控件保持禁用。" },
 			{ "Camera command failed. Check the driver status and log before trying again.", "カメラコマンドに失敗しました。再試行する前にドライバーの状態とログを確認してください。", "摄像头命令失败。请先检查驱动状态和日志，再重试。" },
 			{ "Standalone QuestLHSync: %s", "単体版 QuestLHSync: %s", "独立版 QuestLHSync：%s" },
