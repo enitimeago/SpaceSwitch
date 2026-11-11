@@ -6,6 +6,7 @@ namespace qlhs {
 enum class InitReason { Running, Disabled, Installed, Loaded, Unreadable, Stopped };
 struct PoseResult { alignment::Owner owner; bool modified; bool forwarded; };
 void SetMethod(alignment::Method);
+void SetProfilePending(bool);
 alignment::Method SelectedMethod();
 void HeadsetChanged();
 bool RestartRequired();

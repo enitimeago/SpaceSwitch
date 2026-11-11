@@ -58,9 +58,9 @@ int main() {
  check(!identity.pending);
  check(!identity.Observe("A", "model", "streamer", true));
  check(!identity.pending); // Recovery must not latch camera restart.
- check(!identity.Observe("B", "", "streamer", false));
+ check(identity.Observe("B", "", "streamer", false));
  check(identity.pending && !identity.Accepts("B")); // Block old alignment early.
- check(identity.Observe("B", "model", "streamer", true));
+ check(!identity.Observe("B", "model", "streamer", true));
  check(identity.pending && identity.Accepts("B") && !identity.Accepts("A"));
  identity.pending = false; // Accepted B policy.
  check(!identity.Observe("B", "model", "streamer", true));
@@ -71,6 +71,33 @@ int main() {
   check(GateProfile(Owner::External, pending) == Owner::External);
   for (auto owner : {Owner::Nobody, Owner::Camera, Owner::SpaceSync})
    check(GateProfile(owner, pending) == (pending ? Owner::Nobody : owner));
+ }
+ // Reproduce replacement before A ever has a complete identity. A may
+ // already hold a camera alignment (e.g. unrestricted ALVR classification).
+ for (bool completeB : {false, true}) {
+  HeadsetIdentity partial;
+  Inputs camera; camera.holding = true;
+  check(!partial.Observe("A", "", "streamer", false));
+  check(!partial.pending && Decide(camera) == Owner::Camera);
+  check(partial.Observe("B", completeB ? "modelB" : "", "streamer", completeB));
+  check(partial.pending); // Production immediately latches restart and resets poses.
+  check(GateProfile(Decide(camera), partial.pending) == Owner::Nobody);
+  bool staleWorkerRequest = true; // Computed before B's serial became available.
+  check(!CameraEffectsEnabled(staleWorkerRequest, false,
+                             GateProfile(Decide(camera), partial.pending)));
+  if (!completeB) {
+   check(!partial.Accepts("B"));
+   check(!partial.Observe("B", "modelB", "streamer", true));
+  }
+  check(partial.pending && partial.Accepts("B")); // Completion cannot clear the gate.
+ }
+ // Both effect enable callers (worker and pose path) must respect pending even
+ // with a held transform; a stale request must not restore Gravity/Relations.
+ for (auto owner : {Owner::Nobody, Owner::SpaceSync, Owner::Camera, Owner::External}) {
+  check(!CameraEffectsEnabled(true, false, GateProfile(owner, true)));
+  check(!CameraEffectsEnabled(false, false, owner));
+  check(!CameraEffectsEnabled(true, true, owner));
+  check(CameraEffectsEnabled(true, false, owner) == (owner == Owner::Camera));
  }
  // A's edited Cameras policy cannot authorize B's SpaceSync profile.
  std::string active = "A";

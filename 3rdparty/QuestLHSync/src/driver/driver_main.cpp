@@ -852,7 +852,7 @@ alignment::Inputs EngineState() {
 }
 void EngineEnabled(bool on) {
   std::lock_guard<std::recursive_mutex> l(g_embedded_m);
-  const bool wanted = on && !g_off.load();
+  const bool wanted = alignment::CameraEffectsEnabled(on, g_off.load(), CurrentOwner());
   const bool steady = g_provider.EmbeddedSteady();
   g_embedded_on = externalFence.CommitIfRunning([&] {
     if (auto* g = g_effect_gravity.load()) g->SetEnabled(wanted && g_embedded_gravity);

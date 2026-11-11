@@ -467,6 +467,7 @@ bool ServerTrackedDeviceProvider::ObserveHeadset() {
  bool systemOK = read(vr::Prop_TrackingSystemName_String, system);
  bool changed = headsetIdentity.Observe(serial, model, system, serialOK && modelOK && systemOK);
  if (changed) { qlhs::HeadsetChanged(); headsetResetPending = true; }
+ qlhs::SetProfilePending(headsetIdentity.pending);
  return changed;
 }
 void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
@@ -476,11 +477,12 @@ void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPo
  if ((unsigned)policy.method > 2) return;
  qlhs::SetMethod(static_cast<alignment::Method>(policy.method));
  headsetIdentity.pending = false;
+ qlhs::SetProfilePending(false);
 }
 void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- status.alignmentOwner = static_cast<protocol::AlignmentOwner>(alignment::GateProfile(qlhs::CurrentOwner(), headsetIdentity.pending));
+ status.alignmentOwner = static_cast<protocol::AlignmentOwner>(qlhs::CurrentOwner());
  status.cameraInitReason = static_cast<int>(qlhs::Reason());
  status.cameraRestartRequired = qlhs::RestartRequired();
 	status.driftValid = drift.valid;
@@ -1087,7 +1089,7 @@ bool ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t&
  if (shuttingDown) return true;
  ObserveHeadset();
  bool changedHeadset = headsetResetPending; headsetResetPending = false;
- auto owner = alignment::GateProfile(qlhs::CurrentOwner(), headsetIdentity.pending);
+ auto owner = qlhs::CurrentOwner();
  auto camera = owner == alignment::Owner::External || headsetIdentity.pending
    ? qlhs::PoseResult{owner, false, true} : qlhs::Pose(id, pose);
  // Identity changes reset state even when the alignment owner stays SpaceSync.

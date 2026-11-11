@@ -19,6 +19,7 @@ std::atomic<bool> started{false};
 bool enabled = true;
 std::atomic<alignment::Method> method{alignment::Method::Automatic};
 std::atomic<bool> restartRequired{false};
+std::atomic<bool> profilePending{false};
 InitReason InspectDisk() {
   PWSTR local = nullptr;
   if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return InitReason::Unreadable;
@@ -29,6 +30,12 @@ InitReason InspectDisk() {
 }
 }
 void SetMethod(alignment::Method value) { method = value; }
+void SetProfilePending(bool pending) {
+ profilePending = pending;
+ // Wait for any in-progress effect enable, then disable. EngineEnabled also
+ // rechecks CurrentOwner under the engine lock, rejecting stale worker requests.
+ if (pending && started) EngineEnabled(false);
+}
 alignment::Method SelectedMethod() { return restartRequired ? alignment::Method::SpaceSync : method.load(); }
 void HeadsetChanged() { restartRequired = true; if (started) EngineEnabled(false); }
 bool RestartRequired() { return restartRequired; }
@@ -37,7 +44,7 @@ alignment::Owner CurrentOwner() {
  auto state = started && reason == InitReason::Running ? EngineState() : alignment::Inputs{enabled};
  state.method = method.load();
  if (restartRequired) state.enabled = false;
- return alignment::Decide(state);
+ return alignment::GateProfile(alignment::Decide(state), profilePending.load());
 }
 InitReason Reason() { return reason.load(); }
 bool ExternalLoaded() {

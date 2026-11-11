@@ -17,5 +17,8 @@ constexpr Owner Decide(Inputs s) {
 constexpr Owner GateProfile(Owner owner, bool pending) {
  return owner == Owner::External ? owner : pending ? Owner::Nobody : owner;
 }
+constexpr bool CameraEffectsEnabled(bool requested, bool off, Owner effectiveOwner) {
+ return requested && !off && effectiveOwner == Owner::Camera;
+}
 constexpr bool ResetSpaceSync(Owner before, Owner after) { return before != after; }
 }
