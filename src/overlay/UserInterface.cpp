@@ -258,6 +258,10 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 	VRState state;
 	CollectDevices(state);
 	Status status = BuildStatus(state);
+	cameraConfirmation_.Observe(status.hmd && vr::VRSystem() &&
+		vr::VRSystem()->IsTrackedDeviceConnected(vr::k_unTrackedDeviceIndex_Hmd) ? status.hmd->serial : "",
+		DriverConnected() && CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External,
+		CalCtx.driverStatus.cameraRestartRequired);
 
 	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
 	ImGui::SetNextWindowSize(io.DisplaySize);
@@ -855,8 +859,6 @@ static const StationImages& GetStationImages()
 void UserInterface::RenderCamera()
 {
 	static CameraStatus camera;
-	static QlhsStatus confirmationTarget{};
-	static bool confirmationExternal = false;
 	static bool commandFailed = false;
 	camera.Poll();
 	const auto& s = camera.status;
@@ -874,11 +876,6 @@ void UserInterface::RenderCamera()
 	auto send = [&](QlhsCmd cmd) { commandFailed = !camera.Send(cmd); };
 	const bool ready = camera.result == CameraStatus::Result::Ready;
 	const bool eligible = ready && s.state >= QLHS_STARTING && s.state <= QLHS_LOCKED && s.state != QLHS_NO_HMD;
-	const bool sameTarget = ready && external == confirmationExternal && s.updated >= confirmationTarget.updated &&
-		bounded(s.hmd) == bounded(confirmationTarget.hmd) &&
-		bounded(s.hmd_system) == bounded(confirmationTarget.hmd_system) &&
-		bounded(s.headset) == bounded(confirmationTarget.headset) &&
-		bounded(s.headset_addr) == bounded(confirmationTarget.headset_addr);
 	const char* popup = "###CameraRecalibrate";
 
 	// Keep irrelevant states to a single line; do not show inert dashboard cards.
@@ -962,18 +959,17 @@ void UserInterface::RenderCamera()
 		Hint(hint, w);
 		VSpace(16);
 		ButtonOpts controls;
-		controls.enabled = eligible;
+		controls.enabled = eligible && !camera.CommandPending();
 		if (Button(s.paused ? "Resume corrections" : "Pause corrections", controls))
 			send(s.paused ? QLHS_CMD_RESUME : QLHS_CMD_PAUSE);
 		ImGui::SameLine();
 		if (Button(s.recording ? "Stop recording" : "Record session", controls))
 			send(s.recording ? QLHS_CMD_RECORD_OFF : QLHS_CMD_RECORD_ON);
 		ImGui::SameLine();
+		controls.enabled = controls.enabled && cameraConfirmation_.CanOpen();
 		if (Button("Force recalibrate", controls))
 		{
-			confirmationTarget = s;
-			confirmationExternal = external;
-			ImGui::OpenPopup(popup);
+			if (cameraConfirmation_.Begin(s)) ImGui::OpenPopup(popup);
 		}
 		if (s.recording) text("Recording session", P.yellow);
 		VSpace(18);
@@ -1041,24 +1037,27 @@ void UserInterface::RenderCamera()
 		if (!s.nlog) text("No recent messages.", P.textMuted);
 	};
 	page();
-	if (commandFailed) text("Camera command could not be sent. Check that the driver is still running and try again.", P.danger);
+	if (camera.CommandPending()) text("Waiting for the camera driver to confirm the previous command. Controls stay disabled until its result is observed.", P.textMuted);
+	if (commandFailed || camera.CommandFailed()) text("Camera command failed. Check the driver status and log before trying again.", P.danger);
 
 	ImGui::SetNextWindowSize(ImVec2(px(460), 0), ImGuiCond_Always);
 	if (ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar))
 	{
+		const bool sameTarget = ready && cameraConfirmation_.Matches(s);
 		Text(F.semibold, 18, P.textStrong, "Force recalibrate?");
 		VSpace(12);
 		TextWrapped(F.regular, 13, P.text, 420,
 			"This discards every learned and saved camera alignment for this headset and starts over.");
 		VSpace(16);
-		ButtonOpts danger; danger.kind = ButtonKind::Danger; danger.enabled = eligible && sameTarget;
+		ButtonOpts danger; danger.kind = ButtonKind::Danger; danger.enabled = eligible && sameTarget && !camera.CommandPending();
 		if (Button("Force recalibrate", danger))
 		{
-			commandFailed = !camera.Send(QLHS_CMD_RECALIBRATE, &confirmationTarget);
+			commandFailed = !camera.Send(QLHS_CMD_RECALIBRATE, &cameraConfirmation_.target);
+			cameraConfirmation_.Close();
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
-		if (Button("Cancel")) ImGui::CloseCurrentPopup();
+		if (Button("Cancel")) { cameraConfirmation_.Close(); ImGui::CloseCurrentPopup(); }
 		if (!sameTarget) TextWrapped(F.regular, 12, P.yellow, 420, "Camera status changed or became unavailable. Cancel and try again.");
 		ImGui::EndPopup();
 	}

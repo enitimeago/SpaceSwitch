@@ -663,6 +663,13 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     int s = g_st->cmd_seq;
     if (s == cmd_seen_) return;
     cmd_seen_ = s;
+#ifdef QLHS_EMBEDDED
+    // A queued dashboard command can outlive the SteamVR headset it confirmed.
+    if (g_st->cmd == QLHS_CMD_RECALIBRATE && qlhs::RestartRequired()) {
+      Log("force recalibrate rejected: headset changed; restart SteamVR");
+      return;
+    }
+#endif
     switch (g_st->cmd) {
       case QLHS_CMD_PAUSE: g_sync->SetPaused(true); Log("corrections paused"); break;
       case QLHS_CMD_RESUME: g_sync->SetPaused(false); Log("corrections resumed"); break;

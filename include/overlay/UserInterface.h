@@ -9,6 +9,7 @@
 #include <openvr.h>
 
 #include "TrackingPreview.h"
+#include "CameraConfirmation.h"
 
 struct VRDevice
 {
@@ -76,6 +77,7 @@ private:
 
 	Tab tab_ = Tab::Calibration;
 	TrackingPreview preview_;
+	CameraConfirmation cameraConfirmation_;
 	bool closing_ = false;
 	bool overlayInput_ = false;
 	bool smoothingDirty_ = false;

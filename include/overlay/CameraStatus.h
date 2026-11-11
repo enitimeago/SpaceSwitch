@@ -8,7 +8,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
-#include "../../3rdparty/QuestLHSync/src/common/qlhs_status.h"
+#include <string>
+#include "CameraConfirmation.h"
 
 // Reopen for each poll: retaining a view would keep a dead driver's mapping alive
 // across SteamVR restarts. Never create or initialise the driver's mapping here.
@@ -20,6 +21,8 @@ public:
     QlhsStatus status{};
     Result result = Result::Unavailable;
     uint32_t version = 0;
+    bool CommandPending() const { return pending_ != QLHS_CMD_NONE; }
+    bool CommandFailed() const { return commandFailed_; }
 
     void Poll(bool force = false)
     {
@@ -39,12 +42,13 @@ public:
         status = next;
         if (!std::isfinite(next.updated) || now - changedAt_ >= 3000)
             result = Result::Stale;
+        if (result == Result::Ready) ObserveCommand(next);
     }
 
     bool Send(QlhsCmd command, const QlhsStatus* expected = nullptr)
     {
         Poll(true);
-        if (result != Result::Ready) return false;
+        if (result != Result::Ready || CommandPending()) return false;
         // Validate the current mapping again before touching command offsets.
         HANDLE mapping = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, name_);
         if (!mapping) return false;
@@ -55,16 +59,22 @@ public:
             && Copy(view, current) && current.magic == QLHS_MAGIC
             && current.version == QLHS_VERSION && current.updated == status.updated;
         if (ok && expected)
-            ok = current.updated >= expected->updated
-                && std::strncmp(current.hmd, expected->hmd, sizeof current.hmd) == 0
-                && std::strncmp(current.hmd_system, expected->hmd_system, sizeof current.hmd_system) == 0
-                && std::strncmp(current.headset, expected->headset, sizeof current.headset) == 0
-                && std::strncmp(current.headset_addr, expected->headset_addr, sizeof current.headset_addr) == 0;
+            ok = SameCameraTarget(current, *expected);
         if (ok)
         {
-            view->cmd = command;
-            MemoryBarrier();
-            InterlockedIncrement(reinterpret_cast<volatile LONG*>(&view->cmd_seq));
+            commandFailed_ = false;
+            // A single-slot mailbox has no consumption counter. Never publish a
+            // second command until status establishes the first one's result.
+            // Do not publish an already satisfied toggle: its unchanged state
+            // could otherwise be mistaken for evidence of consumption.
+            if (!EffectObserved(command, current))
+            {
+                pending_ = command;
+                sentFrom_ = current;
+                view->cmd = command;
+                MemoryBarrier();
+                InterlockedIncrement(reinterpret_cast<volatile LONG*>(&view->cmd_seq));
+            }
         }
         if (view) UnmapViewOfFile(view);
         CloseHandle(mapping);
@@ -72,6 +82,51 @@ public:
     }
 
 private:
+    static bool EffectObserved(QlhsCmd command, const QlhsStatus& current)
+    {
+        switch (command)
+        {
+        case QLHS_CMD_PAUSE: return current.paused != 0;
+        case QLHS_CMD_RESUME: return current.paused == 0;
+        case QLHS_CMD_RECORD_ON: return current.recording != 0;
+        case QLHS_CMD_RECORD_OFF: return current.recording == 0;
+        default: return false;
+        }
+    }
+
+    void ObserveCommand(const QlhsStatus& current)
+    {
+        if (!CommandPending() || current.updated <= sentFrom_.updated
+            || !SameCameraTarget(current, sentFrom_)) return;
+        bool done = EffectObserved(pending_, current);
+        // These are upstream protocol-v2 log messages, not UI strings. Limit
+        // inspection to entries added after sending; an old completion is no ack.
+        const uint32_t added = current.nlog - sentFrom_.nlog;
+        if (added < 0x80000000u)
+            for (uint32_t i = 0; i < added && i < 8; ++i)
+            {
+                const auto& line = current.log[(current.nlog - 1 - i) % 8];
+                const std::string message(line, strnlen(line, sizeof line));
+                if (pending_ == QLHS_CMD_RECALIBRATE && message.find(
+                    "force recalibrate: everything learned about the alignment is dropped, starting over") != std::string::npos)
+                    done = true;
+                if (pending_ == QLHS_CMD_RECORD_ON && message.find("can't open a recording file") != std::string::npos)
+                {
+                    commandFailed_ = true;
+                    done = true;
+                }
+                if (pending_ == QLHS_CMD_RECALIBRATE && message.find(
+                    "force recalibrate rejected: headset changed; restart SteamVR") != std::string::npos)
+                {
+                    commandFailed_ = true;
+                    done = true;
+                }
+            }
+        if (done) pending_ = QLHS_CMD_NONE;
+        // No timeout-based release or automatic retry: neither proves consumption,
+        // and retrying recalibration could discard alignment a second time.
+    }
+
     static bool Copy(const QlhsStatus* view, QlhsStatus& out)
     {
         for (int attempt = 0; attempt < 16; ++attempt)
@@ -134,4 +189,7 @@ private:
     const wchar_t* name_;
     double lastUpdated_ = 0;
     ULONGLONG lastPoll_ = 0, changedAt_ = 0;
+    QlhsCmd pending_ = QLHS_CMD_NONE;
+    QlhsStatus sentFrom_{};
+    bool commandFailed_ = false;
 };

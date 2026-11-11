@@ -18,6 +18,8 @@ namespace loc
 		};
 
 		const Entry kTable[] = {
+			{ "Waiting for the camera driver to confirm the previous command. Controls stay disabled until its result is observed.", "前のコマンドの結果をカメラドライバーで確認中です。結果を確認するまで操作は無効です。", "正在等待摄像头驱动确认上一条命令的结果。确认前，控件保持禁用。" },
+			{ "Camera command failed. Check the driver status and log before trying again.", "カメラコマンドに失敗しました。再試行する前にドライバーの状態とログを確認してください。", "摄像头命令失败。请先检查驱动状态和日志，再重试。" },
 			{ "Standalone QuestLHSync: %s", "単体版 QuestLHSync: %s", "独立版 QuestLHSync：%s" },
 			{ "Camera alignment", "カメラによる位置合わせ", "摄像头对齐" },
 			{ "Camera alignment is unavailable for this headset; lighthouse devices are left alone.", "このヘッドセットではカメラ位置合わせを利用できません。Lighthouse デバイスには介入しません。", "此头显无法使用摄像头对齐；Lighthouse 设备保持原状。" },
