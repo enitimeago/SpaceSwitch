@@ -37,7 +37,19 @@ void SetProfilePending(bool pending) {
  if (pending && started) EngineEnabled(false);
 }
 alignment::Method SelectedMethod() { return restartRequired ? alignment::Method::SpaceSync : method.load(); }
-void HeadsetChanged() { restartRequired = true; if (started) EngineEnabled(false); }
+void HeadsetChanged() {
+ // The latch protects a camera engine that has bound itself to the previous headset. Before it has
+ // classified SteamVR's headset there is nothing to retarget: Steam Link shows a placeholder device
+ // ("Disconnected VRLink Headset") at index 0 before the real one, and that is discovery, not a swap.
+ if (!started || reason != InitReason::Running) return;
+ if (!EngineSawHeadset()) {
+  LOG("QuestLHSync embedded: headset identity changed before the camera engine looked at it; cameras stay available");
+  return;
+ }
+ if (!restartRequired.exchange(true))
+  LOG("QuestLHSync embedded: headset changed after the camera engine bound to it; cameras are off until SteamVR restarts");
+ EngineEnabled(false);
+}
 bool RestartRequired() { return restartRequired; }
 alignment::Owner CurrentOwner() {
  if (ExternalLoaded()) return alignment::Owner::External;

@@ -23,6 +23,8 @@ void EngineRunFrame();
 alignment::Inputs EngineState();
 PoseResult EnginePose(uint32_t, vr::DriverPose_t&);
 void EngineEnabled(bool);
+// Whether the engine has already classified SteamVR's headset (bound to it, found it wired, or rejected it).
+bool EngineSawHeadset();
 // Loader-safe: atomic stores only; caller holds externalFence.
 void EngineStopEffects() noexcept;
 bool ExternalLoaded();

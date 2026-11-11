@@ -466,6 +466,14 @@ bool ServerTrackedDeviceProvider::ObserveHeadset() {
  bool modelOK = read(vr::Prop_ModelNumber_String, model);
  bool systemOK = read(vr::Prop_TrackingSystemName_String, system);
  bool changed = headsetIdentity.Observe(serial, model, system, serialOK && modelOK && systemOK);
+ // Every distinct observation is logged: identity decides whether cameras need a SteamVR restart.
+ static std::string lastSeen;
+ std::string seen = serial + " | " + model + " | " + system;
+ if (seen != lastSeen) {
+  lastSeen = seen;
+  LOG("Headset identity: serial '%s', model '%s', system '%s'%s", serial.c_str(), model.c_str(), system.c_str(),
+      changed ? " (changed)" : "");
+ }
  if (changed) { qlhs::HeadsetChanged(); headsetResetPending = true; }
  qlhs::SetProfilePending(headsetIdentity.pending);
  return changed;

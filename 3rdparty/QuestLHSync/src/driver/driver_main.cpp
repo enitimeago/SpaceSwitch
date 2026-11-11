@@ -862,6 +862,7 @@ void EngineCleanup() {
   g_provider.Cleanup();
 }
 void EngineRunFrame() { std::lock_guard<std::recursive_mutex> l(g_embedded_m); g_provider.RunFrame(); }
+bool EngineSawHeadset() { return g_kind[vr::k_unTrackedDeviceIndex_Hmd].load() != kUnknown; }
 alignment::Inputs EngineState() {
   std::lock_guard<std::recursive_mutex> l(g_embedded_m);
   Xf x{};
