@@ -92,7 +92,10 @@ int main() {
   check(partial.pending && partial.Accepts("B")); // Completion cannot clear the gate.
  }
  // Both effect enable callers (worker and pose path) must respect pending even
- // with a held transform; a stale request must not restore Gravity/Relations.
+ // with a held transform; a stale request must not restore Relations.
+ // Gravity is not an owner effect: it follows its setting whoever owns alignment.
+ check(GravityEnabled(true, false) && !GravityEnabled(false, false));
+ check(!GravityEnabled(true, true) && !GravityEnabled(false, true));
  for (auto owner : {Owner::Nobody, Owner::SpaceSync, Owner::Camera, Owner::External}) {
   check(!CameraEffectsEnabled(true, false, GateProfile(owner, true)));
   check(!CameraEffectsEnabled(false, false, owner));

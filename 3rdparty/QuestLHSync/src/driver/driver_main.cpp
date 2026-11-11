@@ -42,6 +42,14 @@ static std::atomic<Relations*> g_effect_rel{nullptr};
 // Serialises publication with the external-driver backstop. Never held while joining.
 static std::recursive_mutex g_embedded_m;
 static bool g_embedded_on = false, g_embedded_gravity = true;
+// A disabled Gravity forgets its devices every pass and looks their calibration up again, 4 times a second.
+static bool GravityLogOnce(const std::string &s) {
+  static std::mutex m;
+  static std::map<std::string, bool> said;
+  if (s.find("no IMU calibration") == std::string::npos) return true;
+  std::lock_guard<std::mutex> g(m);
+  return !std::exchange(said[s], true);
+}
 #endif
 static const char *kSection = "driver_questlhsync";
 
@@ -346,7 +354,11 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     cfg.dir = dir_;
     cfg.per_headset = true;
     g_sync = std::make_unique<Sync>(cfg, [](const std::string &s) { Log(s); });
+#ifdef QLHS_EMBEDDED
+    g_gravity = std::make_unique<Gravity>(dir_, [](const std::string &s) { if (GravityLogOnce(s)) Log(s); });
+#else
     g_gravity = std::make_unique<Gravity>(dir_, [](const std::string &s) { Log(s); });
+#endif
     g_gravity->SetRecord([](double t, const std::string &s) { if (g_sync) g_sync->Rec(t, "%s", s.c_str()); });
     g_rel = std::make_unique<Relations>(dir_, [](const std::string &s) { Log(s); });
     link_ = std::make_unique<HeadsetLink>(
@@ -862,7 +874,7 @@ void EngineEnabled(bool on) {
   const bool wanted = alignment::CameraEffectsEnabled(on, g_off.load(), CurrentOwner());
   const bool steady = g_provider.EmbeddedSteady();
   g_embedded_on = externalFence.CommitIfRunning([&] {
-    if (auto* g = g_effect_gravity.load()) g->SetEnabled(wanted && g_embedded_gravity);
+    if (auto* g = g_effect_gravity.load()) g->SetEnabled(alignment::GravityEnabled(g_embedded_gravity, g_off.load()));
     if (auto* r = g_effect_rel.load()) r->SetEnabled(wanted && steady);
   }) && wanted;
 }
