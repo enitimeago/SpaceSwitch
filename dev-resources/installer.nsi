@@ -143,7 +143,15 @@ Section "Install" SecInstall
     File "${FILES_DIR}\images\*.png"
 
     SetOutPath "$INSTDIR\driver"
-    File /r "${DRIVER_DIR}\*"
+    ; Explicit payload: the camera engine is statically linked into this DLL.
+    ; Never sweep tools, tests, a standalone driver/dashboard or installer into the package.
+    File "${DRIVER_DIR}\driver.vrdrivermanifest"
+    SetOutPath "$INSTDIR\driver\bin\win64"
+    File "${DRIVER_DIR}\bin\win64\driver_spacesync.dll"
+    SetOutPath "$INSTDIR\driver\resources"
+    File "${DRIVER_DIR}\resources\driver.vrresources"
+    SetOutPath "$INSTDIR\driver\resources\settings"
+    File "${DRIVER_DIR}\resources\settings\default.vrsettings"
 
     WriteRegStr HKLM "Software\${APP_NAME}\Main" "" $INSTDIR
     WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -162,6 +170,17 @@ Section "Install" SecInstall
 	DetailPrint "VR runtime path: $vrRuntimePath"
 
 	IfFileExists "$vrRuntimePath\bin\win64\vrpathreg.exe" 0 noruntime
+		; The standalone installer's standard PC driver directory. Unregister only:
+		; stations.json, relations.json, headsets, recordings and all other state survive.
+		IfFileExists "$LOCALAPPDATA\QuestLHSync\questlhsync\bin\win64\driver_questlhsync.dll" 0 noquestlhsync
+		MessageBox MB_YESNO|MB_ICONQUESTION \
+			"Standalone QuestLHSync files were found.$\n$\nUnregister its PC driver so SpaceSync's built-in camera engine can run?$\n$\nAll QuestLHSync files and learned state will be kept. The headset module is still needed. If you choose No, the standalone driver takes priority while registered.$\n$\nFor a custom driver location, use vrpathreg removedriver with that location (see the SpaceSync README)." /SD IDNO IDNO noquestlhsync
+		nsExec::ExecToLog '"$vrRuntimePath\bin\win64\vrpathreg.exe" removedriver "$LOCALAPPDATA\QuestLHSync\questlhsync"'
+		Pop $0
+		DetailPrint "Standalone QuestLHSync unregister exit code: $0 (all files kept)"
+		StrCmp $0 "0" noquestlhsync
+		MessageBox MB_OK|MB_ICONEXCLAMATION "QuestLHSync could not be unregistered (code $0). Its files were kept. With SteamVR closed, run vrpathreg removedriver manually as described in the SpaceSync README, then restart SteamVR." /SD IDOK
+	noquestlhsync:
 		nsExec::ExecToLog '"$vrRuntimePath\bin\win64\vrpathreg.exe" adddriver "$INSTDIR\driver"'
 		Pop $0
 		DetailPrint "Driver registration exit code: $0"

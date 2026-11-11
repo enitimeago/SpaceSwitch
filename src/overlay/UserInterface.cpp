@@ -291,6 +291,16 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 		RenderTabs();
 		y = ImGui::GetCursorPosY();
 
+		// Keep the conflict visible on every tab, outside the scrolling page.
+		if (DriverConnected() && (CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External ||
+			CalCtx.driverStatus.cameraInitReason == 2 || CalCtx.driverStatus.cameraInitReason == 3))
+		{
+			ImGui::SetCursorPos(ImVec2(px(24.0f), y + px(10.0f)));
+			TextWrapped(F.semibold, 12.0f, P.yellow, W / S() - 48.0f,
+				"Standalone QuestLHSync detected: SpaceSync's built-in camera engine is idle. Close SteamVR, rerun the SpaceSync installer and accept unregistering QuestLHSync. Keep its state files.");
+			y = ImGui::GetCursorPosY() + px(10.0f);
+		}
+
 		const float footerH = px(9.0f) + TextSize(F.regular, 11.5f, "X").y + px(9.0f);
 		contentTop_ = y;
 		contentHeight_ = H - footerH - y;

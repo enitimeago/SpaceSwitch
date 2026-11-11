@@ -1,0 +1,42 @@
+# Updating the embedded QuestLHSync engine
+
+Current upstream: `https://github.com/CreoleVR/QuestLHSync`, release 1.28,
+commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`. Read
+[the merge design and handover](questlhsync-merge.md) before updating. Start from
+a clean tree on a maintenance branch; do not run upstream's installer or build
+script against a live SteamVR installation.
+
+1. Fetch and inspect the desired release, including protocol, settings, state
+   migration, dependencies and headset-module compatibility. Replace `<release>`
+   with the verified release tag or full commit:
+
+   ```sh
+   git subtree pull --prefix=3rdparty/QuestLHSync https://github.com/CreoleVR/QuestLHSync <release> --squash
+   ```
+
+2. Resolve conflicts without changing upstream engine files: `sync.*`, `net.*`,
+   `gravity.*`, `relations.*`, `json.h`, `mathx.h` and `src/common/qlhs_status.h`
+   must match the new upstream byte for byte. Keep integration in SpaceSync's
+   adapter and `QLHS_EMBEDDED` branches of `src/driver/driver_main.cpp`.
+   Compare that file with the new upstream, then strip/evaluate embedded branches
+   in standalone mode and confirm the result matches upstream (normalise line
+   endings only). Review every embedded branch; a clean merge is insufficient.
+3. Check that embedded mode exports no `HmdDriverFactory`, installs no pose hooks
+   or driver context, never manages MinHook lifetime and never launches the
+   standalone dashboard. Trace init-before-shared-state exclusion, DLL-load fence,
+   publication/command guards, owner-gated Gravity/Relations, pose delivery,
+   cleanup and the headset restart latch against upstream's new worker behaviour.
+   Reassess cached HMD/link discovery and the README's switching limits.
+4. Check `QlhsStatus` layout/version, seqlock and command semantics against the
+   Camera reader, confirmation and command-result tracking. Update defaults,
+   CMake sources/libraries, licences, NOTICE and the README's matched release and
+   module instructions. Keep installer file selection explicit: only the merged
+   driver and its resources, never upstream dashboards/installers, tests or tools.
+   Check new dependencies for required runtime assets.
+5. Run `build.bat` including NSIS and all `qlhs_*_test` executables (the DLL-watch
+   test takes `out/build/x64-release/test-fixtures/driver_questlhsync.dll`). Inspect
+   the compiled installer's file list. Engine/replay/network tests must use a
+   scratch copy of `%LOCALAPPDATA%\QuestLHSync`, never live learned state.
+   Repeat the merge guide's SteamVR ownership, conflict, hand-off, command and
+   headset-switching checks with the matching headset module. Record what was
+   verified and what still needs hardware testing in the handover log.

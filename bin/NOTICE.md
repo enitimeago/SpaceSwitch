@@ -28,6 +28,10 @@ Starting point was OpenVR-SpaceOverride commit `6604e42`. Since then:
   wizard, descriptions under every setting, and cancel/result handling for the calibration.
 - Rebrand to SpaceSync: exe, driver, IPC pipe, registry key (old OpenVR-SpaceOverride profiles are
   still picked up), installer (removes an old OpenVR-SpaceOverride install), build.bat, icon, README.
+- Merged QuestLHSync's PC camera engine into driver_spacesync, with driver-owned arbitration,
+  per-headset Automatic/Cameras/SpaceSync methods and a localised Camera dashboard. The installer
+  offers to unregister the standard standalone PC driver without deleting its files or learned state.
+  The headset module is still installed separately from QuestLHSync's releases; this build matches 1.28.
 
 Every source file I touched or added has a "Modified by" or "Added by" line under its SPDX header.
 The full history is in this repo's git log.
@@ -37,3 +41,10 @@ The full history is in this repo's git log.
 QuestLHSync 1.28 by CreoleVR (https://github.com/CreoleVR/QuestLHSync), vendored at
 commit b0c251d6810a30ef6d47d71c51af66d62fbb55cd, is included under the MIT license.
 Its full copyright and license notice is included in resources/LICENSES (shipped as LICENSES).
+Credit also goes to NotZoeyDev (https://github.com/NotZoeyDev) for Steam Frame support and
+stearnsbq (https://github.com/stearnsbq) for Galaxy XR support and its headset module, as named
+in QuestLHSync's README. The combined SpaceSync build remains AGPL-3.0-only; QuestLHSync's
+code retains its MIT notice. The embedded patch is confined to QLHS_EMBEDDED branches in
+its driver_main.cpp; engine sources and the shared status header are unchanged.
+See README.md for methods, migration, driver_questlhsync settings (including the adapter's
+enable switch) and headset-switching limits; docs/questlhsync-updates.md covers subtree updates.

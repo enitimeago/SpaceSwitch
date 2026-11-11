@@ -8,19 +8,68 @@
 > AGPL-3.0). Modifications to the original work were made beginning on 2026-08-23 by Shinyflvres.
 > What changed is listed in [NOTICE.md](NOTICE.md). The license stays AGPL-3.0, see [LICENSE](LICENSE).
 
-SpaceSync keeps your lighthouse gear (Vive/Tundra trackers, Index controllers, base stations) lined up with a SLAM headset (Galaxy XR, Quest, Pico, anything streamed through Virtual Desktop, Steam Link, ALVR and friends). It needs one tracker mounted on the headset. That tracker tells the driver how the two tracking systems relate every frame, so nothing drifts apart over time.
+SpaceSync keeps your lighthouse gear (Vive/Tundra trackers, Index controllers, base stations) lined up with a SLAM headset (Galaxy XR, Quest, Pico, anything streamed through Virtual Desktop, Steam Link, ALVR and friends). This merged build includes QuestLHSync's PC camera engine inside `driver_spacesync.dll`, with its dashboard in SpaceSync's Camera tab. One PC app and one SteamVR driver provide camera alignment, head-tracker alignment and no-tracker calibration.
 
 It is a fork of Nyabsi's [OpenVR SpaceOverride](https://github.com/Nyabsi/OpenVR-SpaceOverride), which itself grew out of pushrax's [OpenVR SpaceCalibrator](https://github.com/pushrax/OpenVR-SpaceCalibrator). Big thanks to both.
 
 > Beta. It works well on my setup (Galaxy XR + Virtual Desktop, Vive Tracker 3.0 on the head, three body trackers, two Index controllers, four base stations). Other setups should work too, but I have not tested them all.
 
-## Two ways to run it
+## Three alignment methods
+
+Choose a method in each headset's profile. Older profiles default to **Automatic**; a Cameras profile needs no SpaceSync calibration.
+
+| Method | Behaviour |
+|---|---|
+| Automatic | Uses cameras when the headset module answers; otherwise uses the saved SpaceSync profile. Camera ownership continues through Pause and a lost network link while it holds an alignment. |
+| Cameras | Uses only QuestLHSync's camera engine. Without a module it waits and leaves devices where SteamVR puts them; it never falls back to SpaceSync. |
+| SpaceSync | Uses only SpaceSync's head-tracker or no-tracker calibration. Camera pose corrections, gravity levelling and station averaging give way immediately. |
+
+The camera transform uses QuestLHSync's own maths. SpaceSync's smoothing, drift compensation and Stay Aligned do not process it. Only the current owner's base station steadiness mechanism runs.
+
+Within the SpaceSync method, a mounted head tracker can run in either of these modes:
 
 **Tracker drives the headset** (this is what SpaceOverride does). After calibration the driver throws away the headset's own pose and builds it from the head tracker plus the calibrated offset. Headset and trackers then live in the same lighthouse space. Great when your streamer displays the frame exactly the way SteamVR rendered it.
 
 **Follow SLAM HMD**. The headset keeps its own SLAM pose. The head tracker is only used to measure the offset between SLAM space and lighthouse space, and that offset is applied to every lighthouse device instead. Use this when your streamer reprojects with the headset's own tracking. A common symptom is that after a brief tracking hiccup the whole world stays rotated by a few degrees, you get black borders at the edge of the view, and your hands are no longer in front of you until you recalibrate. Follow mode prevents this. A relocalisation simply shows up as your trackers jumping once and settling again.
 
 Both modes share the same calibration. Switching is one checkbox and does not require recalibration.
+
+Without a head tracker, use the no-tracker calibration offered by SpaceSync; it saves an alignment without continuously measuring a rigid headset mount.
+
+## Camera setup and migration
+
+The embedded PC engine matches **QuestLHSync 1.28**, commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`.
+Get the matching **headset module** from [QuestLHSync's releases](https://github.com/CreoleVR/QuestLHSync/releases): the Magisk module for a rooted supported Quest, or the Steam Frame package/service. Galaxy XR uses [stearnsbq's headset module](https://github.com/stearnsbq/questlhsync-galaxy-xr), as linked by QuestLHSync. Follow the module's headset installation instructions. The module runs on the headset and remains necessary; this installer supplies only the merged Windows side. Use the same local network and switch on a lighthouse tracker or controller so SteamVR exposes base stations.
+
+Close SteamVR and run the SpaceSync installer. Accept its offer to unregister the standalone PC driver at `%LOCALAPPDATA%\QuestLHSync\questlhsync`. Declining keeps that driver registered: a registered valid standalone prevents the built-in camera engine from starting even if SteamVR does not load it; a loaded standalone owns alignment and both internal engines leave poses alone. The UI warns about this on every tab. Do not install the separate Windows QuestLHSync driver/dashboard alongside this build.
+
+For a custom standalone driver location, close SteamVR and run the following with your actual SteamVR and driver paths:
+
+```bat
+"C:\Program Files (x86)\Steam\steamapps\common\SteamVR\bin\win64\vrpathreg.exe" removedriver "%LOCALAPPDATA%\QuestLHSync\questlhsync"
+```
+
+Repeat for any other registered copies. If you manually copied `questlhsync` into SteamVR's own `drivers` directory, move that driver directory out of the runtime too. Restart SteamVR after cleanup. **Keep `%LOCALAPPDATA%\QuestLHSync`**: the built-in engine reuses `stations.json`, `relations.json`, per-headset `headsets\<model>-<id>\state.json`, connection memory, logs and recordings. The SpaceSync installer and uninstaller never delete those files. Avoid a standalone uninstaller that removes learned state.
+
+The Camera tab shows acquisition, stations, timing and recent logs, and offers Pause/resume, recording and confirmed Force recalibrate. Force recalibrate discards learned camera alignment; it is not needed just to migrate.
+
+### Camera settings
+
+Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, even though the PC driver is now named `spacesync`. Restart SteamVR after editing them.
+
+| Key | Default | Meaning in this build |
+|---|---|---|
+| `enable` | `true` | `false` prevents embedded camera initialisation, regardless of profile method: no camera shared memory, network or effects. Automatic can still use SpaceSync; Cameras waits without fallback. This does not disable the SpaceSync driver or unregister a standalone driver. |
+| `host` | `""` | Comma-separated headset IP addresses for networks that drop broadcasts. |
+| `headset` | `""` | Preferred headset serial when several modules answer. |
+| `anyHmd` | `false` | Accept otherwise unrecognised streamed headset names; never enables a lighthouse-tracked headset. |
+| `record` | `false` | Start each session recording camera data. |
+| `gravity` | `true` | Allow levelling from lighthouse device accelerometers while cameras own alignment. |
+| `steadyStations` | `true` | Allow averaging base station relationships while cameras own alignment. |
+
+### Switching headsets
+
+Changing the same headset's method works live. Distinct SteamVR headset identities can switch saved SpaceSync profiles live, including wired/streamed and A -> B -> A; an uncalibrated profile leaves devices alone. **Every physical camera-headset change requires a SteamVR restart**, including same-family or same-streamer changes, wired -> streamed, and returning to the first headset. After an observed identity change the camera engine stays off until restart; Automatic can use the new SpaceSync profile, while Cameras waits. A physical swap hidden behind an identical SteamVR serial/model/tracking-system identity requires a restart even for SpaceSync: the driver cannot detect it. Restarting SteamVR is the supported general headset-switching procedure.
 
 ## How it compares
 
@@ -60,13 +109,15 @@ SpaceSync keeps SpaceOverride's tracker drives headset mode untouched and adds t
 
 * A lighthouse setup
 
-* One rigid tracker on the headset (Vive Tracker 3.0 works great, Tundra is jittery on the head) when using override. It should work smoothly in Follow HMD mode though.
+* For continuous SpaceSync alignment, one rigid tracker on the headset (Vive Tracker 3.0 works great, Tundra is jittery on the head). Camera alignment instead needs a supported headset module; no-tracker calibration needs neither a mounted tracker nor cameras.
 
 * A headset with its own positional tracking (SLAM)
 
 Compatibility inherited from SpaceOverride includes PICO Connect, Virtual Desktop, ALVR, Steam Link, DisplayPort SLAM headsets (Pimax, PSVR2, Reverb G2), and VIVE Hub. SpaceSync itself is tested with Virtual Desktop and a Galaxy XR. If you run something else, tell me how it went.
 
 ## Calibration
+
+These steps are for SpaceSync with a mounted head tracker. For cameras, select Automatic or Cameras and use the Camera tab; look toward each base station to acquire alignment.
 
 1. Mount the tracker on the headset. It has to stay in place. If it shifts, you need to recalibrate.
 
@@ -108,7 +159,11 @@ build.bat clean      wipe the build folder first
 
 The installer lands in `dev-resources\SpaceSync_Installer.exe`. Git submodules are pulled automatically if they are missing.
 
+The camera engine is linked statically into the driver; no QuestLHSync.exe, standalone QuestLHSync installer, test or tool executable is shipped. See [Updating QuestLHSync](docs/questlhsync-updates.md) for subtree maintenance and embedded-patch checks.
+
 ## Credits and license
+
+* [CreoleVR](https://github.com/CreoleVR) for QuestLHSync's camera alignment engine (MIT), [NotZoeyDev](https://github.com/NotZoeyDev) for its Steam Frame support, and [stearnsbq](https://github.com/stearnsbq) for Galaxy XR support and its headset module, as credited in QuestLHSync's README.
 
 * Nyabsi for OpenVR SpaceOverride, the base this fork stands on.
 
