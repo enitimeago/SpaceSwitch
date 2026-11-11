@@ -145,7 +145,21 @@ set_target_properties(driver_spacesync PROPERTIES PREFIX "")
 
 add_executable(qlhs_ownership_test tests/AlignmentOwnershipTest.cpp)
 target_include_directories(qlhs_ownership_test PRIVATE include/driver)
+target_link_libraries(qlhs_ownership_test PRIVATE OpenVR::Driver)
 
 add_executable(qlhs_installation_test tests/QuestLHSyncInstallationTest.cpp)
 target_include_directories(qlhs_installation_test PRIVATE include/driver "${QLHS_ROOT}/src/driver")
 target_link_libraries(qlhs_installation_test PRIVATE OpenVR::Driver)
+
+add_executable(qlhs_lifetime_test tests/HookLifetimeTest.cpp src/driver/Logging.cpp)
+target_include_directories(qlhs_lifetime_test PRIVATE include/driver)
+target_link_libraries(qlhs_lifetime_test PRIVATE MinHook)
+add_executable(qlhs_load_fence_test tests/ExternalLoadFenceTest.cpp)
+target_include_directories(qlhs_load_fence_test PRIVATE include/driver)
+
+add_library(qlhs_standalone_fixture SHARED tests/StandaloneDllFixture.cpp)
+set_target_properties(qlhs_standalone_fixture PROPERTIES PREFIX "" OUTPUT_NAME driver_questlhsync
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-fixtures")
+add_executable(qlhs_dll_watch_test tests/StandaloneDllWatchTest.cpp)
+target_include_directories(qlhs_dll_watch_test PRIVATE include/driver)
+add_dependencies(qlhs_dll_watch_test qlhs_standalone_fixture)

@@ -12,6 +12,7 @@
 #include "UniverseProbe.h"
 #include "UniverseLock.h"
 #include "QuestLHSyncEmbedded.h"
+#include "AlignmentPoseState.h"
 
 #include <openvr_driver.h>
 
@@ -62,6 +63,7 @@ public:
 
 private:
 	std::recursive_mutex alignmentMutex;
+	bool shuttingDown = false;
 	alignment::Owner poseOwner = alignment::Owner::SpaceSync;
 	// confidence 0..1 = how much this sample may move the drift estimate.
 	void UpdateDrift(const vr::HmdQuaternion_t &correctedRotation, const double (&correctedPosition)[3],
@@ -379,29 +381,7 @@ private:
 		void reset() { valid = false; rotationFilter.reset(); translationFilter.reset(); }
 	} headFilter;
 
-	struct DeviceFilter
-	{
-		bool valid = false;
-		LARGE_INTEGER lastUpdate = {};
-		oneeuro::Quat rotationFilter;
-		oneeuro::Vec3 translationFilter;
-		oneeuro::Vec3 velocityFilter;
-		oneeuro::Vec3 angularVelocityFilter;
-		oneeuro::Vec3 accelerationFilter;
-		oneeuro::Vec3 angularAccelerationFilter;
-
-		void reset()
-		{
-			valid = false;
-			rotationFilter.reset();
-			translationFilter.reset();
-			velocityFilter.reset();
-			angularVelocityFilter.reset();
-			accelerationFilter.reset();
-			angularAccelerationFilter.reset();
-		}
-	};
-	DeviceFilter deviceFilters[vr::k_unMaxTrackedDeviceCount];
+	alignment::DeviceFilter deviceFilters[vr::k_unMaxTrackedDeviceCount];
 	std::atomic<double> deviceSmoothing{ 0.0 };
 	std::atomic<double> latencyStrength{ 0.4 };
 	double latencyStrengthLogged = -1.0;

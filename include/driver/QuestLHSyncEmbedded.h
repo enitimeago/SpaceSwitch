@@ -17,5 +17,7 @@ void EngineRunFrame();
 alignment::Inputs EngineState();
 PoseResult EnginePose(uint32_t, vr::DriverPose_t&);
 void EngineEnabled(bool);
+// Loader-safe: atomic stores only; caller holds externalFence.
+void EngineStopEffects() noexcept;
 bool ExternalLoaded();
 }

@@ -69,6 +69,7 @@ void ServerTrackedDeviceProvider::Cleanup()
 	TRACE("ServerTrackedDeviceProvider::Cleanup()");
 	server.Stop();
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
+	shuttingDown = true;
 	qlhs::Cleanup();
 	DisableHooks();
 	CloseLogFile();
@@ -1053,9 +1054,9 @@ void ServerTrackedDeviceProvider::NoteTrackerState(bool trackerOK, bool usingSla
 bool ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
+ if (shuttingDown) return true;
  const auto camera = qlhs::Pose(id, pose); // Always sees the original sample first.
- if (alignment::ResetSpaceSync(poseOwner, camera.owner)) {
-   for (auto& tf : transforms) tf.enabled = false;
+ alignment::ChangeOwner(poseOwner, camera.owner, transforms, deviceFilters, [&] {
    protocol::SetHmdTracker off{};
    off.enabled = false;
    SetHmdTracker(off);
@@ -1063,8 +1064,7 @@ bool ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t&
    stayWanted = false;
    stayRunning = false;
    universeLock.SetEnabled(camera.owner == alignment::Owner::SpaceSync);
-   poseOwner = camera.owner;
- }
+ });
  if (!camera.forwarded) return false;
  if (camera.owner != alignment::Owner::SpaceSync) return true;
  return HandleDevicePoseUpdated(id, pose);

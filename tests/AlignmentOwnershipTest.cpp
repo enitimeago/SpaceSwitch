@@ -1,4 +1,5 @@
 #include "AlignmentOwnership.h"
+#include "AlignmentPoseState.h"
 #include <cstdio>
 #include <initializer_list>
 #include <cstdlib>
@@ -30,5 +31,34 @@ int main() {
  s.holding=true; check(Decide(s)==Owner::Camera);
  s.enabled=false; check(Decide(s)==Owner::Nobody);
  s.method=Method::SpaceSync; check(Decide(s)==Owner::SpaceSync);
+ // Exercise the production transition operation and actual OneEuro filters.
+ struct Transform { bool enabled = true; double translation = 42; };
+ Transform transforms[2];
+ DeviceFilter filters[2];
+ Owner owner = Owner::SpaceSync;
+ bool otherState = true;
+ for (auto& f : filters) {
+   f.valid = true;
+   for (auto* v : {&f.translationFilter, &f.velocityFilter, &f.angularVelocityFilter,
+                   &f.accelerationFilter, &f.angularAccelerationFilter}) v->filter({0,0,0}, .1);
+   f.rotationFilter.filter({1,0,0,0}, .1);
+ }
+ ChangeOwner(owner, Owner::Camera, transforms, filters, [&] { otherState = false; });
+ check(!otherState);
+ for (auto& t : transforms) check(!t.enabled);
+ for (auto& f : filters) {
+   check(!f.valid && !f.rotationFilter.initialized);
+   for (auto* v : {&f.translationFilter, &f.velocityFilter, &f.angularVelocityFilter,
+                   &f.accelerationFilter, &f.angularAccelerationFilter}) check(!v->initialized);
+ }
+ // Commands received while camera owns must also be cleared at the return.
+ transforms[0].enabled = true;
+ filters[0].translationFilter.filter({0,0,0}, .1);
+ ChangeOwner(owner, Owner::SpaceSync, transforms, filters, [] {});
+ check(!transforms[0].enabled);
+ transforms[0].enabled = true; // Fresh command after the hand-off.
+ check(filters[0].translationFilter.filter({1,0,0}, .1).v[0] == 1);
+ ChangeOwner(owner, Owner::SpaceSync, transforms, filters, [] { check(false); });
+ check(transforms[0].enabled); // Stable owner keeps current state.
  std::puts("ownership table and transitions passed");
 }

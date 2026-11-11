@@ -36,6 +36,9 @@
 
 #ifdef QLHS_EMBEDDED
 #include "QuestLHSyncEmbedded.h"
+#include "ExternalLoadFence.h"
+static std::atomic<Gravity*> g_effect_gravity{nullptr};
+static std::atomic<Relations*> g_effect_rel{nullptr};
 // Serialises publication with the external-driver backstop. Never held while joining.
 static std::recursive_mutex g_embedded_m;
 static bool g_embedded_on = false, g_embedded_gravity = true;
@@ -326,9 +329,17 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     map_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(QlhsStatus), QLHS_SHM_NAME);
     if (map_) g_st = (QlhsStatus *)MapViewOfFile(map_, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(QlhsStatus));
     if (g_st) {
+#ifdef QLHS_EMBEDDED
+      if (!qlhs::externalFence.CommitIfRunning([] {
+        memset((void *)g_st, 0, sizeof(QlhsStatus));
+        g_st->version = QLHS_VERSION;
+        g_st->magic = QLHS_MAGIC;
+      })) return vr::VRInitError_None;
+#else
       memset((void *)g_st, 0, sizeof(QlhsStatus));
       g_st->version = QLHS_VERSION;
       g_st->magic = QLHS_MAGIC;
+#endif
     }
     Log("QuestLHSync " QLHS_RELEASE " driver starting, data in %LOCALAPPDATA%\\QuestLHSync");
     SyncConfig cfg;
@@ -342,6 +353,15 @@ class Provider : public vr::IServerTrackedDeviceProvider {
         g_sync.get(), [](const std::string &s) { Log(s); },
         [](double t, const std::string &s) { if (g_sync) g_sync->Rec(t, "%s", s.c_str()); });
     link_->SetMemory(dir_ + "\\headset.txt");
+#ifdef QLHS_EMBEDDED
+    // Publish effect pointers only after construction; callback uses atomic loads.
+    g_gravity->SetEnabled(false);
+    g_rel->SetEnabled(false);
+    qlhs::externalFence.Lock();
+    g_effect_gravity.store(g_gravity.get());
+    g_effect_rel.store(g_rel.get());
+    qlhs::externalFence.Unlock();
+#endif
     ReadSettings();
 #ifdef QLHS_EMBEDDED
 #else
@@ -534,14 +554,20 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     s->GetString(kSection, "headset", pref, sizeof pref, &e);
     if (e == vr::VRSettingsError_None) link_->SetPreferred(pref);
     bool grav = s->GetBool(kSection, "gravity", &e);  // levelling by resting devices' gravity (gravity.h); on unset
+#ifdef QLHS_EMBEDDED
+#else
     g_gravity->SetEnabled(e != vr::VRSettingsError_None || grav);
+#endif
 #ifdef QLHS_EMBEDDED
     g_embedded_gravity = e != vr::VRSettingsError_None || grav;
     g_gravity->SetEnabled(false);
 #endif
     bool steady = s->GetBool(kSection, "steadyStations", &e);  // base station moves averaged (relations.h); on unset
     steady_ = e != vr::VRSettingsError_None || steady;
+#ifdef QLHS_EMBEDDED
+#else
     g_rel->SetEnabled(steady_);
+#endif
 #ifdef QLHS_EMBEDDED
     g_rel->SetEnabled(false);
 #endif
@@ -666,7 +692,13 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     else if (s.nstations < 2) state = QLHS_NO_STATIONS;
     else if (s.locked) state = QLHS_LOCKED;
     else state = QLHS_ACQUIRING;
+#ifdef QLHS_EMBEDDED
+    // Prepare privately: notification never waits for solver/string/log locks.
+    static QlhsStatus staged{};
+    QlhsStatus *t = &staged;
+#else
     QlhsStatus *t = g_st;
+#endif
     InterlockedIncrement((volatile LONG *)&t->seq);  // odd: writing
     MemoryBarrier();
     t->state = state;
@@ -713,6 +745,19 @@ class Provider : public vr::IServerTrackedDeviceProvider {
     }
     MemoryBarrier();
     InterlockedIncrement((volatile LONG *)&t->seq);
+#ifdef QLHS_EMBEDDED
+    qlhs::externalFence.CommitIfRunning([&] {
+      InterlockedIncrement((volatile LONG *)&g_st->seq);
+      MemoryBarrier();
+      // Preserve header/sequence and overlay-owned command fields.
+      constexpr size_t begin = offsetof(QlhsStatus, state), end = offsetof(QlhsStatus, cmd_seq);
+      const auto* source = reinterpret_cast<const unsigned char*>(t);
+      auto* dest = reinterpret_cast<unsigned char*>(g_st);
+      for (size_t i = begin; i < end; ++i) dest[i] = source[i];
+      MemoryBarrier();
+      InterlockedIncrement((volatile LONG *)&g_st->seq);
+    });
+#endif
   }
 
   // a wired headset: the hooks come out, the headset search and levelling stop, as close to the add-on being off as
@@ -807,9 +852,16 @@ alignment::Inputs EngineState() {
 }
 void EngineEnabled(bool on) {
   std::lock_guard<std::recursive_mutex> l(g_embedded_m);
-  g_embedded_on = on && !g_off.load();
-  if (g_gravity) g_gravity->SetEnabled(g_embedded_on && g_embedded_gravity);
-  if (g_rel) g_rel->SetEnabled(g_embedded_on && g_provider.EmbeddedSteady());
+  const bool wanted = on && !g_off.load();
+  const bool steady = g_provider.EmbeddedSteady();
+  g_embedded_on = externalFence.CommitIfRunning([&] {
+    if (auto* g = g_effect_gravity.load()) g->SetEnabled(wanted && g_embedded_gravity);
+    if (auto* r = g_effect_rel.load()) r->SetEnabled(wanted && steady);
+  }) && wanted;
+}
+void EngineStopEffects() noexcept {
+  if (auto* g = g_effect_gravity.load()) g->SetEnabled(false);
+  if (auto* r = g_effect_rel.load()) r->SetEnabled(false);
 }
 PoseResult EnginePose(uint32_t id, vr::DriverPose_t &p) {
   std::lock_guard<std::recursive_mutex> l(g_embedded_m);
@@ -819,7 +871,9 @@ PoseResult EnginePose(uint32_t id, vr::DriverPose_t &p) {
   bool changed = Apply(id, candidate);
   bool owns = alignment::Decide(EngineState()) == alignment::Owner::Camera;
   EngineEnabled(owns);
-  if (owns && changed) p = candidate;
+  if (!externalFence.CommitIfRunning([&] {
+    if (owns && changed) p = candidate;
+  })) return {alignment::Owner::External, false, true};
   return {alignment::Decide(EngineState()), owns && changed, true};
 }
 }

@@ -5,6 +5,11 @@
 #include "InterfaceHookInjector.h"
 #include "ServerTrackedDeviceProvider.h"
 #include "Main.h"
+#include <atomic>
+#include <mutex>
+
+static std::atomic<bool> stopping{false};
+static std::mutex hookAdministration;
 
 static Hook<void*(*)(void*, const char *, vr::EVRInitError *)>
 	GetGenericInterfaceHook("IVRDriverContext::GetGenericInterface");
@@ -17,7 +22,7 @@ static Hook<void(*)(void*, uint32_t, const vr::DriverPose_t &, uint32_t)>
 
 static void DetourTrackedDevicePoseUpdated005(void* _this, uint32_t unWhichDevice, const vr::DriverPose_t &newPose, uint32_t unPoseStructSize)
 {
-	if (sizeof(vr::DriverPose_t) != unPoseStructSize)
+	if (stopping.load() || sizeof(vr::DriverPose_t) != unPoseStructSize)
 	{
 		TrackedDevicePoseUpdatedHook005.originalFunc(_this, unWhichDevice, newPose, unPoseStructSize);
 		return;
@@ -31,7 +36,7 @@ static void DetourTrackedDevicePoseUpdated005(void* _this, uint32_t unWhichDevic
 
 static void DetourTrackedDevicePoseUpdated006(void* _this, uint32_t unWhichDevice, const vr::DriverPose_t &newPose, uint32_t unPoseStructSize)
 {
-	if (sizeof(vr::DriverPose_t) != unPoseStructSize)
+	if (stopping.load() || sizeof(vr::DriverPose_t) != unPoseStructSize)
 	{
 		TrackedDevicePoseUpdatedHook006.originalFunc(_this, unWhichDevice, newPose, unPoseStructSize);
 		return;
@@ -47,9 +52,12 @@ static bool pose005Ready = false, pose006Ready = false;
 
 static void *DetourGetGenericInterface(void* _this, const char *pchInterfaceVersion, vr::EVRInitError *peError)
 {
+	if (stopping.load()) return GetGenericInterfaceHook.originalFunc(_this, pchInterfaceVersion, peError);
 	TRACE("ServerTrackedDeviceProvider::DetourGetGenericInterface(%s)", pchInterfaceVersion);
 	auto originalInterface = GetGenericInterfaceHook.originalFunc(_this, pchInterfaceVersion, peError);
 
+	std::lock_guard<std::mutex> administration(hookAdministration);
+	if (stopping.load()) return originalInterface;
 	std::string iface(pchInterfaceVersion);
 	if (originalInterface && iface == "IVRServerDriverHost_005")
 	{
@@ -77,6 +85,10 @@ static void *DetourGetGenericInterface(void* _this, const char *pchInterfaceVers
 
 bool InjectHooks(vr::IVRDriverContext *pDriverContext)
 {
+	// Retained trampolines can branch back into this module after Cleanup.
+	HMODULE pinned;
+	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+		reinterpret_cast<LPCWSTR>(&InjectHooks), &pinned)) return false;
 	auto err = MH_Initialize();
 	if (err == MH_OK)
 	{
@@ -101,6 +113,8 @@ bool EnsurePoseHooks(vr::IVRDriverContext* context)
 
 void DisableHooks()
 {
+	stopping = true;
+	std::lock_guard<std::mutex> administration(hookAdministration);
 	IHook::DestroyAll();
-	MH_Uninitialize();
+	// Do not MH_Uninitialize: it frees trampolines used by in-flight callbacks.
 }

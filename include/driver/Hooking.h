@@ -68,7 +68,9 @@ public:
 	{
 		if (enabled)
 		{
-			MH_RemoveHook(targetFunc);
+			// Trampolines may still be in use after the target is disabled.
+			// Retain executable storage until process exit.
+			MH_DisableHook(targetFunc);
 			enabled = false;
 		}
 	}

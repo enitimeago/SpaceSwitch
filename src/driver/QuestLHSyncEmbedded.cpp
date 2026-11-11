@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include <windows.h>
 #include <shlobj.h>
+#include "StandaloneDllWatch.h"
+#include "ExternalLoadFence.h"
 #include "QuestLHSyncEmbedded.h"
 #include "Logging.h"
 #include <atomic>
@@ -10,6 +12,7 @@
 #include "QuestLHSyncInstallation.h"
 
 namespace qlhs {
+ExternalLoadFence externalFence;
 namespace {
 std::atomic<InitReason> reason{InitReason::Stopped};
 std::atomic<bool> started{false};
@@ -25,7 +28,8 @@ InitReason InspectDisk() {
 }
 InitReason Reason() { return reason.load(); }
 bool ExternalLoaded() {
-  if (GetModuleHandleW(L"driver_questlhsync.dll")) {
+  if (externalFence.Stopped() || GetModuleHandleW(L"driver_questlhsync.dll")) {
+    externalFence.Stop([] { EngineStopEffects(); });
     auto previous = reason.exchange(InitReason::Loaded);
     if (previous != InitReason::Loaded)
       LOG("QuestLHSync embedded: standalone DLL loaded; internal alignment and status publication stopped");
@@ -47,8 +51,16 @@ void Init(vr::IVRDriverContext* ctx) {
     case InitReason::Unreadable: LOG("QuestLHSync embedded: not initialised: driver registration could not be inspected"); return;
     default: break;
   }
+  static StandaloneWatchContext watch{&externalFence, &EngineStopEffects};
+  if (!WatchDllLoads(&watch)) {
+    reason = InitReason::Unreadable;
+    LOG("QuestLHSync embedded: not initialised: DLL-load notification unavailable");
+    return;
+  }
+  if (ExternalLoaded()) return;
   EngineInit(ctx);
   started = true;
+  if (ExternalLoaded()) return;
   LOG("QuestLHSync embedded: initialised");
 }
 void Cleanup() {
