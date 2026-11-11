@@ -610,6 +610,13 @@ void UserInterface::RenderCalibration(const Status& status)
 
 void UserInterface::RenderEdit(const Status& status)
 {
+	if (CalCtx.state != CalibrationState::Editing)
+	{
+		editView_ = false;
+		RenderCalibration(status);
+		return;
+	}
+
 	// Header lines
 	{
 		std::vector<Segment> line1 = {

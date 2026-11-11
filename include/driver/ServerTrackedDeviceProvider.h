@@ -13,6 +13,8 @@
 #include "UniverseLock.h"
 #include "QuestLHSyncEmbedded.h"
 #include "AlignmentPoseState.h"
+#include "HeadsetIdentity.h"
+#include "PoseDelivery.h"
 
 #include <openvr_driver.h>
 
@@ -59,10 +61,15 @@ public:
 	void SetUniverseLock(const protocol::SetUniverseLock &cmd);
 	void GetStatus(protocol::DriverStatus &status);
 	void SetAlignmentPolicy(const protocol::AlignmentPolicy &);
-	std::string observedHeadset, observedIdentity;
-	bool profilePending = false, headsetResetPending = false;
+	alignment::HeadsetIdentity headsetIdentity;
+	bool headsetResetPending = false;
 	bool ObserveHeadset();
-	bool RouteDevicePose(uint32_t openVRID, vr::DriverPose_t &pose);
+	template<class Forward>
+ void DeliverDevicePose(uint32_t id, const vr::DriverPose_t& pose, Forward forward) {
+  alignment::DeliverPose(alignmentMutex, pose,
+   [&](vr::DriverPose_t& sample) { return RouteDevicePose(id, sample); }, forward);
+ }
+ bool RouteDevicePose(uint32_t openVRID, vr::DriverPose_t &pose);
 	bool HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
 
 private:

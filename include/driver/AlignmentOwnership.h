@@ -14,5 +14,8 @@ constexpr Owner Decide(Inputs s) {
   if (s.enabled && s.method != Method::SpaceSync && (s.connecting || s.hiding || s.holding)) return Owner::Camera;
   return s.method == Method::Cameras ? Owner::Nobody : Owner::SpaceSync;
 }
+constexpr Owner GateProfile(Owner owner, bool pending) {
+ return owner == Owner::External ? owner : pending ? Owner::Nobody : owner;
+}
 constexpr bool ResetSpaceSync(Owner before, Owner after) { return before != after; }
 }

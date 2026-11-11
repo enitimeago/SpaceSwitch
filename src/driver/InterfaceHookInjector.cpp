@@ -27,11 +27,9 @@ static void DetourTrackedDevicePoseUpdated005(void* _this, uint32_t unWhichDevic
 		TrackedDevicePoseUpdatedHook005.originalFunc(_this, unWhichDevice, newPose, unPoseStructSize);
 		return;
 	}
-	auto pose = newPose;
-	if (g_server.RouteDevicePose(unWhichDevice, pose))
-	{
+	g_server.DeliverDevicePose(unWhichDevice, newPose, [&](const vr::DriverPose_t& pose) {
 		TrackedDevicePoseUpdatedHook005.originalFunc(_this, unWhichDevice, pose, unPoseStructSize);
-	}
+	});
 }
 
 static void DetourTrackedDevicePoseUpdated006(void* _this, uint32_t unWhichDevice, const vr::DriverPose_t &newPose, uint32_t unPoseStructSize)
@@ -41,11 +39,9 @@ static void DetourTrackedDevicePoseUpdated006(void* _this, uint32_t unWhichDevic
 		TrackedDevicePoseUpdatedHook006.originalFunc(_this, unWhichDevice, newPose, unPoseStructSize);
 		return;
 	}
-	auto pose = newPose;
-	if (g_server.RouteDevicePose(unWhichDevice, pose))
-	{
+	g_server.DeliverDevicePose(unWhichDevice, newPose, [&](const vr::DriverPose_t& pose) {
 		TrackedDevicePoseUpdatedHook006.originalFunc(_this, unWhichDevice, pose, unPoseStructSize);
-	}
+	});
 }
 
 static bool pose005Ready = false, pose006Ready = false;

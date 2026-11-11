@@ -5,6 +5,7 @@
 
 #include "Calibration.h"
 #include "Configuration.h"
+#include "HeadsetProfilePolicy.h"
 #include "IPCClient.h"
 #include "Sound.h"
 
@@ -1350,15 +1351,20 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
 	char buffer[vr::k_unMaxPropertyStringSize];
 
 	std::string connected = ConnectedHeadsetSerial();
-	if (!connected.empty() && connected != ctx.activeHeadset && ctx.state == CalibrationState::None)
-		SwitchHeadset(ctx, connected);
+	bool profileReady = PrepareHeadsetProfile(connected, ctx.activeHeadset,
+  ctx.state == CalibrationState::None, ctx.state == CalibrationState::Editing,
+  [&] { ctx.state = CalibrationState::None; },
+  [&](const std::string& serial) { SwitchHeadset(ctx, serial); });
 
 	bool wasExternal = ctx.externalAligner;
-	protocol::Request policy(protocol::RequestAlignmentPolicy);
+	if (profileReady) {
+ protocol::Request policy(protocol::RequestAlignmentPolicy);
  policy.alignmentPolicy = {};
  policy.alignmentPolicy.method = ctx.alignmentMethod;
  strncpy_s(policy.alignmentPolicy.serial, connected.c_str(), _TRUNCATE);
  Driver.SendBlocking(policy);
+ }
+ // Status (especially External) remains visible even without a readable HMD serial.
  auto ownerStatus = Driver.SendBlocking(protocol::Request(protocol::RequestGetStatus));
  if (ownerStatus.type == protocol::ResponseStatus) ctx.driverStatus = ownerStatus.status;
  auto owner = ctx.driverStatus.alignmentOwner;

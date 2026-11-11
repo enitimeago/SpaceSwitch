@@ -452,33 +452,35 @@ void ServerTrackedDeviceProvider::UpdateDrift(const vr::HmdQuaternion_t& correct
 }
 
 bool ServerTrackedDeviceProvider::ObserveHeadset() {
- char serial[256]{};
  auto c = vr::VRProperties()->TrackedDeviceToPropertyContainer(0);
- vr::VRProperties()->GetStringProperty(c, vr::Prop_SerialNumber_String, serial, sizeof serial);
- if (!serial[0]) { profilePending = true; return false; }
- char model[256]{}, system[256]{};
- vr::VRProperties()->GetStringProperty(c, vr::Prop_ModelNumber_String, model, sizeof model);
- vr::VRProperties()->GetStringProperty(c, vr::Prop_TrackingSystemName_String, system, sizeof system);
- std::string identity = std::string(serial) + "|" + model + "|" + system;
- if (observedIdentity == identity) return false;
- observedIdentity = identity;
- bool changed = !observedHeadset.empty();
- observedHeadset = serial;
- if (changed) { qlhs::HeadsetChanged(); profilePending = true; headsetResetPending = true; }
+ auto read = [&](vr::ETrackedDeviceProperty property, std::string& value) {
+  char buffer[256]{};
+  vr::ETrackedPropertyError error = vr::TrackedProp_Success;
+  auto size = vr::VRProperties()->GetStringProperty(c, property, buffer, sizeof buffer, &error);
+  if (error != vr::TrackedProp_Success || !size || size > sizeof buffer || !buffer[0]) return false;
+  value = buffer;
+  return true;
+ };
+ std::string serial, model, system;
+ bool serialOK = read(vr::Prop_SerialNumber_String, serial);
+ bool modelOK = read(vr::Prop_ModelNumber_String, model);
+ bool systemOK = read(vr::Prop_TrackingSystemName_String, system);
+ bool changed = headsetIdentity.Observe(serial, model, system, serialOK && modelOK && systemOK);
+ if (changed) { qlhs::HeadsetChanged(); headsetResetPending = true; }
  return changed;
 }
 void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
  ObserveHeadset();
- if (!policy.serial[0] || policy.serial[255] != 0 || observedHeadset != policy.serial) return;
+ if (policy.serial[255] != 0 || !headsetIdentity.Accepts(policy.serial)) return;
  if ((unsigned)policy.method > 2) return;
  qlhs::SetMethod(static_cast<alignment::Method>(policy.method));
- profilePending = false;
+ headsetIdentity.pending = false;
 }
 void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- status.alignmentOwner = static_cast<protocol::AlignmentOwner>(profilePending ? alignment::Owner::Nobody : qlhs::CurrentOwner());
+ status.alignmentOwner = static_cast<protocol::AlignmentOwner>(alignment::GateProfile(qlhs::CurrentOwner(), headsetIdentity.pending));
  status.cameraInitReason = static_cast<int>(qlhs::Reason());
  status.cameraRestartRequired = qlhs::RestartRequired();
 	status.driftValid = drift.valid;
@@ -1085,7 +1087,9 @@ bool ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t&
  if (shuttingDown) return true;
  ObserveHeadset();
  bool changedHeadset = headsetResetPending; headsetResetPending = false;
- auto camera = profilePending ? qlhs::PoseResult{alignment::Owner::Nobody, false, true} : qlhs::Pose(id, pose);
+ auto owner = alignment::GateProfile(qlhs::CurrentOwner(), headsetIdentity.pending);
+ auto camera = owner == alignment::Owner::External || headsetIdentity.pending
+   ? qlhs::PoseResult{owner, false, true} : qlhs::Pose(id, pose);
  // Identity changes reset state even when the alignment owner stays SpaceSync.
  alignment::ChangeOwner(poseOwner, camera.owner, transforms, deviceFilters, [&] {
    protocol::SetHmdTracker off{};
