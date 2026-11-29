@@ -3,13 +3,14 @@
 
 #define _CRT_SECURE_NO_DEPRECATE
 #include "Logging.h"
+#include "Brand.h"
 #include <chrono>
 
 FILE *LogFile;
 
 void OpenLogFile()
 {
-	LogFile = fopen("spacesync_driver.log", "a");
+	LogFile = fopen(BRAND_DRIVER_LOG, "a");
 	if (LogFile == nullptr)
 	{
 		LogFile = stderr;

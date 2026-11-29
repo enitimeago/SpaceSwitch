@@ -4,6 +4,7 @@
 #pragma once
 
 #include "PoseMath.h"
+#include "Brand.h"
 
 #include <openvr_driver.h>
 #include <windows.h>
@@ -45,7 +46,7 @@ namespace universe
 	{
 	public:
 		std::function<void(uint32_t, int32_t&, std::string&, std::string&, std::string&)> properties;
-		std::string path = "spacesync_universe.log";
+		std::string path = BRAND_UNIVERSE_LOG;
 
 		~Probe()
 		{

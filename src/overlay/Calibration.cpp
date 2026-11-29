@@ -1440,7 +1440,9 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
  ctx.externalCameraActive = owner == protocol::AlignmentOwner::External && QuestLHSyncClaimsHeadset(ctx.timeLastTick);
  ctx.externalAligner = owner != protocol::AlignmentOwner::SpaceSync;
 	if (ctx.externalAligner != wasExternal)
-		std::cerr << (ctx.externalAligner ? "QuestLHSync is aligning this headset: SpaceSync stands by"
+		std::cerr << (ctx.externalAligner
+			? (ctx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync
+				? "SpaceSync's driver is loaded: SpaceSwitch stands by" : "QuestLHSync is aligning this headset: SpaceSwitch stands by")
 			: "QuestLHSync let go of this headset") << std::endl;
 
 	bool ownProfile = ctx.validProfile && !connected.empty() && ctx.hmdSerial == connected;
@@ -1669,9 +1671,14 @@ void StartCalibration()
 {
 	if (!vr::VRSystem())
 		return;
+	if (CalCtx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync)
+	{
+		CalCtx.Log("SpaceSync is also installed and its driver is running. Uninstall SpaceSync and restart SteamVR to calibrate with SpaceSwitch.\n");
+		return;
+	}
 	if (CalCtx.externalAligner)
 	{
-		CalCtx.Log("QuestLHSync is aligning this headset. Disable its SteamVR add-on to calibrate with SpaceSync.\n");
+		CalCtx.Log("QuestLHSync is aligning this headset. Disable its SteamVR add-on to calibrate with SpaceSwitch.\n");
 		return;
 	}
 

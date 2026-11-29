@@ -2,15 +2,15 @@
   "source": "builtin",
   "applications": [
     {
-      "app_key": "Shinyflvres.SpaceSync",
+      "app_key": "enitimeago.SpaceSwitch",
       "launch_type": "binary",
-      "binary_path_windows": "SpaceSync.exe",
+      "binary_path_windows": "SpaceSwitch.exe",
       "is_dashboard_overlay": true,
 
       "strings": {
         "en_us": {
-          "name": "SpaceSync",
-          "description": "SpaceSync overlay - aligns lighthouse devices with SLAM headsets"
+          "name": "SpaceSwitch",
+          "description": "SpaceSwitch overlay - aligns lighthouse devices with SLAM headsets (a fork of SpaceSync)"
         }
       }
     }

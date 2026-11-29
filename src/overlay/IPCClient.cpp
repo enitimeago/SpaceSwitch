@@ -130,7 +130,7 @@ void IPCClient::ConnectInternal(DWORD waitMs)
 	pipe = CreateFile(pipeName, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
 	if (pipe == INVALID_HANDLE_VALUE)
 	{
-		throw std::runtime_error("SpaceSync driver unavailable. Make sure SteamVR is running and the SpaceSync add-on is enabled in SteamVR settings.");
+		throw std::runtime_error(BRAND_NAME " driver unavailable. Make sure SteamVR is running and the " BRAND_NAME " add-on is enabled in SteamVR settings.");
 	}
 
 	DWORD mode = PIPE_READMODE_MESSAGE;
@@ -145,7 +145,7 @@ void IPCClient::ConnectInternal(DWORD waitMs)
 	if (response.type != protocol::ResponseHandshake || response.protocol.version != protocol::Version)
 	{
 		throw std::runtime_error(
-			"Incorrect driver version installed, try reinstalling SpaceSync. (Client: " +
+			"Incorrect driver version installed, try reinstalling " BRAND_NAME ". (Client: " +
 			std::to_string(protocol::Version) + ", Driver: " +
 			std::to_string(response.protocol.version) + ")"
 		);

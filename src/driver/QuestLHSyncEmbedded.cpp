@@ -20,6 +20,7 @@ bool enabled = true;
 std::atomic<alignment::Method> method{alignment::Method::Automatic};
 std::atomic<bool> restartRequired{false};
 std::atomic<bool> profilePending{false};
+std::atomic<bool> upstreamLoaded{false};
 InitReason InspectDisk() {
   PWSTR local = nullptr;
   if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return InitReason::Unreadable;
@@ -59,16 +60,25 @@ alignment::Owner CurrentOwner() {
  return alignment::GateProfile(alignment::Decide(state), profilePending.load());
 }
 InitReason Reason() { return reason.load(); }
-bool ExternalLoaded() {
+alignment::Yield CurrentYield() {
+  // Checked first and latched, so a fence stopped for upstream never reads as standalone QuestLHSync.
+  if (upstreamLoaded.load(std::memory_order_acquire) || GetModuleHandleW(UPSTREAM_DRIVER_DLL_W)) {
+    externalFence.Stop([] { EngineStopEffects(); });
+    if (!upstreamLoaded.exchange(true))
+      LOG("Upstream SpaceSync driver loaded: " BRAND_NAME " leaves every pose alone this session; uninstall SpaceSync and restart SteamVR");
+    return alignment::Yield::UpstreamSpaceSync;
+  }
   if (externalFence.Stopped() || GetModuleHandleW(L"driver_questlhsync.dll")) {
     externalFence.Stop([] { EngineStopEffects(); });
     auto previous = reason.exchange(InitReason::Loaded);
     if (previous != InitReason::Loaded)
       LOG("QuestLHSync embedded: standalone DLL loaded; internal alignment and status publication stopped");
-    return true;
+    return alignment::Yield::StandaloneQuestLHSync;
   }
-  return reason.load() == InitReason::Loaded; // Session-latched backstop.
+  // Session-latched backstop.
+  return reason.load() == InitReason::Loaded ? alignment::Yield::StandaloneQuestLHSync : alignment::Yield::None;
 }
+bool ExternalLoaded() { return CurrentYield() != alignment::Yield::None; }
 void Init(vr::IVRDriverContext* ctx) {
   vr::EVRSettingsError error;
   enabled = vr::VRSettings()->GetBool("driver_questlhsync", "enable", &error);
@@ -83,7 +93,7 @@ void Init(vr::IVRDriverContext* ctx) {
     case InitReason::Unreadable: LOG("QuestLHSync embedded: not initialised: driver registration could not be inspected"); return;
     default: break;
   }
-  static StandaloneWatchContext watch{&externalFence, &EngineStopEffects};
+  static StandaloneWatchContext watch{&externalFence, &EngineStopEffects, nullptr, &upstreamLoaded};
   if (!WatchDllLoads(&watch)) {
     reason = InitReason::Unreadable;
     LOG("QuestLHSync embedded: not initialised: DLL-load notification unavailable");

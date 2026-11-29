@@ -1,14 +1,30 @@
 <img width="1454" height="849" alt="Screenshot 2026-08-27 092708" src="https://github.com/user-attachments/assets/b02dc130-7f84-4ab7-bef0-c6c14b4dece0" />
 
 
-# SpaceSync
+# SpaceSwitch
 
-> **Heads up:** OpenVR-SpaceSync is a modified version of
+> **SpaceSwitch is an unofficial fork of [SpaceSync](https://github.com/shinyflvre/OpenVR-SpaceSync) by Shinyflvres.**
+> Please don't report SpaceSwitch problems to SpaceSync. SpaceSync is itself a modified version of
 > [OpenVR-SpaceOverride](https://github.com/Nyabsi/OpenVR-SpaceOverride) by Nyabsi (Copyright (C) 2026 Nyabsi,
-> AGPL-3.0). Modifications to the original work were made beginning on 2026-08-23 by Shinyflvres.
-> What changed is listed in [NOTICE.md](NOTICE.md). The license stays AGPL-3.0, see [LICENSE](LICENSE).
+> AGPL-3.0). What changed in each is listed in [NOTICE.md](NOTICE.md). The license stays AGPL-3.0, see [LICENSE](LICENSE).
 
-SpaceSync keeps your lighthouse gear (Vive/Tundra trackers, Index controllers, base stations) lined up with a SLAM headset (Galaxy XR, Quest, Pico, anything streamed through Virtual Desktop, Steam Link, ALVR and friends). This merged build includes QuestLHSync's PC camera engine inside `driver_spacesync.dll`, with its dashboard in SpaceSync's Camera tab. One PC app and one SteamVR driver provide camera alignment, head-tracker alignment and no-tracker calibration.
+SpaceSwitch is one SteamVR driver for switching between headsets that use different sync methods: each headset
+keeps its own profile, and SpaceSwitch uses QuestLHSync's cameras or SpaceSync's tracker calibration for whichever
+headset is connected. The method called "SpaceSync" below is SpaceSync's calibration, which SpaceSwitch includes.
+
+## Coming from SpaceSync
+
+SpaceSwitch replaces SpaceSync; they can't run side by side. The SpaceSwitch installer offers to uninstall SpaceSync
+for you, and won't install into SpaceSync's folder. SpaceSync's calibration is kept and SpaceSwitch imports it the first
+time it runs, so you don't have to recalibrate. Locked base station references are imported the same way. SpaceSwitch only ever reads SpaceSync's settings, so you can go back to SpaceSync at any time by
+uninstalling SpaceSwitch and reinstalling SpaceSync: it finds its settings as it left them.
+
+If SpaceSync's driver is loaded anyway (you kept it, or reinstalled it later), SpaceSwitch leaves all tracking alone
+for that SteamVR session and says so on every tab. Uninstall SpaceSync and restart SteamVR to fix it. While SpaceSync's
+overlay is running, SpaceSwitch also sends no automatic base station power commands (no waking on start, no standby on
+exit), so it can't switch off stations SpaceSync is still using; the same applies while SpaceSync's driver is loaded. The buttons in the Basestations tab still work.
+
+SpaceSync keeps your lighthouse gear (Vive/Tundra trackers, Index controllers, base stations) lined up with a SLAM headset (Galaxy XR, Quest, Pico, anything streamed through Virtual Desktop, Steam Link, ALVR and friends). This merged build includes QuestLHSync's PC camera engine inside `driver_spaceswitch.dll`, with its dashboard in the Camera tab. One PC app and one SteamVR driver provide camera alignment, head-tracker alignment and no-tracker calibration.
 
 It is a fork of Nyabsi's [OpenVR SpaceOverride](https://github.com/Nyabsi/OpenVR-SpaceOverride), which itself grew out of pushrax's [OpenVR SpaceCalibrator](https://github.com/pushrax/OpenVR-SpaceCalibrator). Big thanks to both.
 
@@ -41,7 +57,7 @@ Without a head tracker, use the no-tracker calibration offered by SpaceSync; it 
 The embedded PC engine matches **QuestLHSync 1.28**, commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`.
 Get the matching **headset module** from [QuestLHSync's releases](https://github.com/CreoleVR/QuestLHSync/releases): the Magisk module for a rooted supported Quest, or the Steam Frame package/service. Galaxy XR uses [stearnsbq's headset module](https://github.com/stearnsbq/questlhsync-galaxy-xr), as linked by QuestLHSync. Follow the module's headset installation instructions. The module runs on the headset and remains necessary; this installer supplies only the merged Windows side. Use the same local network and switch on a lighthouse tracker or controller so SteamVR exposes base stations.
 
-Close SteamVR and run the SpaceSync installer. Accept its offer to unregister the standalone PC driver at `%LOCALAPPDATA%\QuestLHSync\questlhsync`. Declining keeps that driver registered: a registered valid standalone prevents the built-in camera engine from starting even if SteamVR does not load it; a loaded standalone owns alignment and both internal engines leave poses alone. The UI warns about this on every tab. Do not install the separate Windows QuestLHSync driver/dashboard alongside this build.
+Close SteamVR and run the SpaceSwitch installer. Accept its offer to unregister the standalone PC driver at `%LOCALAPPDATA%\QuestLHSync\questlhsync`. Declining keeps that driver registered: a registered valid standalone prevents the built-in camera engine from starting even if SteamVR does not load it; a loaded standalone owns alignment and both internal engines leave poses alone. The UI warns about this on every tab. Do not install the separate Windows QuestLHSync driver/dashboard alongside this build.
 
 For a custom standalone driver location, close SteamVR and run the following with your actual SteamVR and driver paths:
 
@@ -49,7 +65,7 @@ For a custom standalone driver location, close SteamVR and run the following wit
 "C:\Program Files (x86)\Steam\steamapps\common\SteamVR\bin\win64\vrpathreg.exe" removedriver "%LOCALAPPDATA%\QuestLHSync\questlhsync"
 ```
 
-Repeat for any other registered copies. If you manually copied `questlhsync` into SteamVR's own `drivers` directory, move that driver directory out of the runtime too. Restart SteamVR after cleanup. **Keep `%LOCALAPPDATA%\QuestLHSync`**: the built-in engine reuses `stations.json`, `relations.json`, per-headset `headsets\<model>-<id>\state.json`, connection memory, logs and recordings. The SpaceSync installer and uninstaller never delete those files. Avoid a standalone uninstaller that removes learned state.
+Repeat for any other registered copies. If you manually copied `questlhsync` into SteamVR's own `drivers` directory, move that driver directory out of the runtime too. Restart SteamVR after cleanup. **Keep `%LOCALAPPDATA%\QuestLHSync`**: the built-in engine reuses `stations.json`, `relations.json`, per-headset `headsets\<model>-<id>\state.json`, connection memory, logs and recordings. The SpaceSwitch installer and uninstaller never delete those files. Avoid a standalone uninstaller that removes learned state.
 
 The Camera tab shows acquisition, stations, timing and recent logs, and offers Pause/resume, recording and confirmed Force recalibrate. Force recalibrate discards learned camera alignment; it is not needed just to migrate.
 
@@ -59,7 +75,7 @@ Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, e
 
 | Key | Default | Meaning in this build |
 |---|---|---|
-| `enable` | `true` | `false` prevents embedded camera initialisation, regardless of profile method: no camera shared memory, network or effects. Automatic can still use SpaceSync; Cameras waits without fallback. This does not disable the SpaceSync driver or unregister a standalone driver. |
+| `enable` | `true` | `false` prevents embedded camera initialisation, regardless of profile method: no camera shared memory, network or effects. Automatic can still use SpaceSync; Cameras waits without fallback. This does not disable the SpaceSwitch driver or unregister a standalone driver. |
 | `host` | `""` | Comma-separated headset IP addresses for networks that drop broadcasts. |
 | `headset` | `""` | Preferred headset serial when several modules answer. |
 | `anyHmd` | `false` | Accept otherwise unrecognised streamed headset names; never enables a lighthouse-tracked headset. |
@@ -121,7 +137,7 @@ These steps are for SpaceSync with a mounted head tracker. For cameras, select A
 
 1. Mount the tracker on the headset. It has to stay in place. If it shifts, you need to recalibrate.
 
-2. Open SpaceSync (desktop window or SteamVR dashboard) and click the big circle.
+2. Open SpaceSwitch (desktop window or SteamVR dashboard) and click the big circle.
 
 3. If you have more than one tracker, it first asks you to move your head so it can identify the tracker mounted on the headset.
 
@@ -141,7 +157,7 @@ If the result feels off, choose a slower calibration speed in Settings and run i
 
 **The app says the head tracker seems to have moved.** The driver keeps refining the mount offset while you play and corrects small shifts on its own (the refined values are saved back into your profile). If that correction grows past a few degrees or centimetres, you get the yellow line under the circle. A fresh calibration is the clean fix.
 
-**SpaceSync says the driver is unavailable.** SteamVR has to be running and the SpaceSync add on has to be enabled under SteamVR Settings > Startup / Shutdown > Manage Add ons. Overlay and driver must come from the same build. The installer takes care of that.
+**SpaceSwitch says the driver is unavailable.** SteamVR has to be running and the SpaceSwitch add on has to be enabled under SteamVR Settings > Startup / Shutdown > Manage Add ons. Overlay and driver must come from the same build. The installer takes care of that.
 
 **My calibration feels odd.** Recalibrate with a slower speed, move smoothly, and make sure the tracker cannot wobble on the headset.
 
@@ -157,7 +173,7 @@ build.bat nopack     build and copy only
 build.bat clean      wipe the build folder first
 ```
 
-The installer lands in `dev-resources\SpaceSync_Installer.exe`. Git submodules are pulled automatically if they are missing.
+The installer lands in `dev-resources\SpaceSwitch_Installer.exe`. Git submodules are pulled automatically if they are missing.
 
 The camera engine is linked statically into the driver; no QuestLHSync.exe, standalone QuestLHSync installer, test or tool executable is shipped. See [Updating QuestLHSync](docs/questlhsync-updates.md) for subtree maintenance and embedded-patch checks.
 

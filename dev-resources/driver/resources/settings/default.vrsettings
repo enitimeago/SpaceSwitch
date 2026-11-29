@@ -1,5 +1,5 @@
 {
-    "driver_spacesync": {
+    "driver_spaceswitch": {
         "loadPriority": 9999
     },
     "driver_questlhsync": {

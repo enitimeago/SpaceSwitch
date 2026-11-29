@@ -3,6 +3,9 @@
 namespace alignment {
 enum class Method { Automatic, Cameras, SpaceSync };
 enum class Owner { Nobody, SpaceSync, Camera, External };
+// Why the owner is External: another driver loaded in vrserver aligns this session, so this one leaves
+// every pose alone. The pose path and the status the overlay reads both come from this one answer.
+enum class Yield { None, StandaloneQuestLHSync, UpstreamSpaceSync };
 struct Inputs {
   bool enabled = true;
   bool external = false;

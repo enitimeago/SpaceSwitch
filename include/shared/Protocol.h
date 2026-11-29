@@ -9,14 +9,18 @@
 #include <openvr_driver.h>
 #endif
 
-#define SPACESYNC_PIPE_NAME "\\\\.\\pipe\\SpaceSyncCom"
+#include "Brand.h"
+
+#define SPACESYNC_PIPE_NAME BRAND_PIPE_NAME
 
 namespace protocol
 {
-	const uint32_t Version = 20;
+	const uint32_t Version = 21; // 21: SpaceSwitch, DriverStatus.yieldReason
 
 	enum class AlignmentMethod { Automatic, Cameras, SpaceSync };
 	enum class AlignmentOwner { Nobody, SpaceSync, Camera, External };
+	// Mirrors alignment::Yield: why alignmentOwner is External.
+	enum class YieldReason { None, StandaloneQuestLHSync, UpstreamSpaceSync };
 	struct AlignmentPolicy { AlignmentMethod method; char serial[256]; };
 	enum RequestType
 	{
@@ -171,6 +175,7 @@ namespace protocol
 		double lockOffsetM;
 		double lockOffsetDeg;
 		double lockInconsistentM;
+		YieldReason yieldReason;
 	};
 
 	struct Request

@@ -4,9 +4,11 @@
 #pragma once
 
 #include "PoseMath.h"
+#include "Brand.h"
 
 #include <openvr_driver.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <deque>
 #include <functional>
@@ -76,7 +78,9 @@ namespace universe
 	public:
 		std::function<void(uint32_t, int32_t&, std::string&, std::string&)> properties;
 		std::function<void(const std::string&)> log;
-		std::string path = "spacesync_lock.txt";
+		std::string path = BRAND_LOCK_FILE;
+		// Read when path does not exist yet; never written. Empty disables the import.
+		std::string upstreamPath = UPSTREAM_LOCK_FILE;
 
         // Ownership gate is separate from the user's enabled preference.
         void SetEnabled(bool on) {
@@ -414,14 +418,28 @@ namespace universe
 			if (loaded)
 				return;
 			loaded = true;
+			// Only when our file does not exist at all (not when it can't be opened for another reason) are
+			// SpaceSync's references imported, once: they are saved to our file right away, and SpaceSync's
+			// file is never written.
+			std::string expected = BRAND_NAME "Lock";
+			bool importing = false;
+			errno = 0;
 			FILE* f = std::fopen(path.c_str(), "r");
+			if (!f && errno == ENOENT && !upstreamPath.empty())
+			{
+				f = std::fopen(upstreamPath.c_str(), "r");
+				expected = UPSTREAM_LOCK_HEADER;
+				importing = f != nullptr;
+				if (importing)
+					say("Lock Base Stations: importing SpaceSync's base station references");
+			}
 			if (!f)
 				return;
 			char serial[128];
 			Frame fr;
 			char header[64];
 			int version = 0;
-			if (std::fscanf(f, "%63s %d", header, &version) == 2 && std::string(header) == "SpaceSyncLock" && version == 1)
+			if (std::fscanf(f, "%63s %d", header, &version) == 2 && std::string(header) == expected && version == 1)
 			{
 				while (std::fscanf(f, "%127s %lf %lf %lf %lf %lf %lf %lf", serial, &fr.q.w, &fr.q.x, &fr.q.y, &fr.q.z, &fr.t.v[0], &fr.t.v[1], &fr.t.v[2]) == 8)
 				{
@@ -430,6 +448,8 @@ namespace universe
 				}
 			}
 			std::fclose(f);
+			if (importing && !refs.empty())
+				save();
 			char buf[160];
 			std::snprintf(buf, sizeof buf, "Lock Base Stations: loaded reference for %u base stations", (uint32_t)refs.size());
 			say(buf);
@@ -441,7 +461,7 @@ namespace universe
 			FILE* f = std::fopen(path.c_str(), "w");
 			if (!f)
 				return;
-			std::fprintf(f, "SpaceSyncLock 1\n");
+			std::fprintf(f, BRAND_NAME "Lock 1\n");
 			for (const auto& kv : refs)
 				std::fprintf(f, "%s %.9f %.9f %.9f %.9f %.9f %.9f %.9f\n", kv.first.c_str(), kv.second.q.w, kv.second.q.x, kv.second.q.y, kv.second.q.z,
 					kv.second.t.v[0], kv.second.t.v[1], kv.second.t.v[2]);

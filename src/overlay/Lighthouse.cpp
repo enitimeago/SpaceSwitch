@@ -2,9 +2,12 @@
 // Added by Shinyflvres, 2026-09-25. Part of SpaceSync, a modified version of OpenVR-SpaceOverride by Nyabsi (AGPL-3.0). See NOTICE.md
 
 #include "Lighthouse.h"
+#include "Brand.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <TlHelp32.h>
+#include <atomic>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -39,6 +42,7 @@ namespace lighthouse
 		{
 			uint64_t address;
 			int mode;
+			bool automatic = false;
 		};
 
 		std::mutex logMutex;
@@ -48,7 +52,7 @@ namespace lighthouse
 			const char* localAppData = getenv("LOCALAPPDATA");
 			if (localAppData)
 			{
-				std::string dir = std::string(localAppData) + "\\SpaceSync";
+				std::string dir = std::string(localAppData) + "\\" BRAND_APPDATA_DIR;
 				CreateDirectoryA(dir.c_str(), NULL);
 				return dir;
 			}
@@ -214,6 +218,12 @@ namespace lighthouse
 
 		void Process(const Command& cmd)
 		{
+			// Rechecked here, not only when queued: SpaceSync may have started while earlier commands ran.
+			if (cmd.automatic && cmd.mode >= 0 && !AutomaticPowerAllowed())
+			{
+				Log("%012llx: automatic power command skipped, SpaceSync may be using the basestations", (unsigned long long)cmd.address);
+				return;
+			}
 			SetBusy(cmd.address, true, nullptr);
 			const char* what = cmd.mode < 0 ? "refresh" : (cmd.mode == (int)Power::Awake ? "wake" : (cmd.mode == (int)Power::Standby ? "standby" : "sleep"));
 			const char* failure = nullptr;
@@ -340,7 +350,7 @@ namespace lighthouse
 			{
 				Log("found %s (%012llx, %d dBm)%s", name.c_str(), (unsigned long long)address, args.RawSignalStrengthInDBm(), wake ? ", auto-wake" : "");
 				if (wake)
-					RequestPower(address, Power::Awake);
+					RequestPower(address, Power::Awake, true);
 			}
 			if (refresh)
 			{
@@ -453,25 +463,25 @@ namespace lighthouse
 		return out;
 	}
 
-	void RequestPower(uint64_t address, Power mode)
+	void RequestPower(uint64_t address, Power mode, bool automatic)
 	{
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			if (!running || !managed)
 				return;
-			queue.push_back({ address, (int)mode });
+			queue.push_back({ address, (int)mode, automatic });
 		}
 		wake.notify_one();
 	}
 
-	void RequestPowerAll(Power mode)
+	void RequestPowerAll(Power mode, bool automatic)
 	{
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			if (!running || !managed)
 				return;
 			for (auto const& kv : stations)
-				queue.push_back({ kv.first, (int)mode });
+				queue.push_back({ kv.first, (int)mode, automatic });
 		}
 		wake.notify_one();
 	}
@@ -500,7 +510,7 @@ namespace lighthouse
 			known = stations.size();
 		}
 		Log("exit: %s initiated for %d station(s), window stays until done", mode == Power::Sleep ? "sleep" : "standby", (int)known);
-		RequestPowerAll(mode);
+		RequestPowerAll(mode, true);
 	}
 
 	bool Idle()
@@ -519,6 +529,97 @@ namespace lighthouse
 		std::lock_guard<std::mutex> lock(mutex);
 		autoWake = enabled;
 		Log("auto-wake %s", enabled ? "enabled" : "disabled");
+	}
+
+	PowerGuardResult CheckPowerGuard()
+	{
+		// Every path that can't complete a lookup is Unknown: unknown leaves the stations alone.
+		PowerGuardResult r;
+		HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+		if (snap == INVALID_HANDLE_VALUE)
+		{
+			r.guard = PowerGuard::Unknown; r.error = GetLastError(); r.step = "listing processes";
+			return r;
+		}
+		PROCESSENTRY32 entry = {};
+		entry.dwSize = sizeof(entry);
+		bool complete = false, upstreamOverlay = false;
+		std::vector<DWORD> vrservers;
+		if (Process32First(snap, &entry))
+		{
+			do
+			{
+				if (_stricmp(entry.szExeFile, UPSTREAM_OVERLAY_EXE) == 0)
+					upstreamOverlay = true;
+				else if (_stricmp(entry.szExeFile, "vrserver.exe") == 0)
+					vrservers.push_back(entry.th32ProcessID);
+			} while (Process32Next(snap, &entry));
+			complete = GetLastError() == ERROR_NO_MORE_FILES;
+		}
+		if (!complete)
+			r.error = GetLastError();
+		CloseHandle(snap);
+		r.vrservers = (int)vrservers.size();
+		if (!complete)
+		{
+			r.guard = PowerGuard::Unknown; r.step = "listing processes";
+			return r;
+		}
+		if (upstreamOverlay)
+		{
+			r.guard = PowerGuard::UpstreamOverlay;
+			return r;
+		}
+
+		// SteamVR loads drivers into vrserver, so this sees SpaceSync's driver whether or not SpaceSwitch's
+		// own driver is connected or has reported yet.
+		for (DWORD pid : vrservers)
+		{
+			HANDLE modules = INVALID_HANDLE_VALUE;
+			for (int attempt = 0; attempt < 3 && modules == INVALID_HANDLE_VALUE; attempt++)
+			{
+				modules = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+				if (modules == INVALID_HANDLE_VALUE && GetLastError() != ERROR_BAD_LENGTH)
+					break; // ERROR_BAD_LENGTH: the module list changed while being read; try again.
+			}
+			if (modules == INVALID_HANDLE_VALUE)
+			{
+				r.guard = PowerGuard::Unknown; r.error = GetLastError(); r.step = "listing vrserver's modules";
+				return r;
+			}
+			MODULEENTRY32 module = {};
+			module.dwSize = sizeof(module);
+			bool listed = false, upstreamDriver = false;
+			if (Module32First(modules, &module))
+			{
+				do
+				{
+					if (_stricmp(module.szModule, UPSTREAM_DRIVER_DLL) == 0)
+						upstreamDriver = true;
+				} while (!upstreamDriver && Module32Next(modules, &module));
+				listed = upstreamDriver || GetLastError() == ERROR_NO_MORE_FILES;
+			}
+			if (!listed)
+				r.error = GetLastError();
+			CloseHandle(modules);
+			if (upstreamDriver)
+			{
+				r.guard = PowerGuard::UpstreamDriver;
+				return r;
+			}
+			if (!listed)
+			{
+				r.guard = PowerGuard::Unknown; r.step = "listing vrserver's modules";
+				return r;
+			}
+		}
+		r.guard = PowerGuard::Allowed;
+		return r;
+	}
+
+	bool AutomaticPowerAllowed()
+	{
+		return CheckPowerGuard().guard == PowerGuard::Allowed;
 	}
 
 	void SetManaged(bool enabled)
@@ -567,7 +668,7 @@ namespace lighthouse
 		timeoutMs = budget;
 		const char* what = mode == Power::Sleep ? "sleep" : "standby";
 		Log("exit: sending %s to %d known station(s), budget %d ms", what, (int)known, timeoutMs);
-		RequestPowerAll(mode);
+		RequestPowerAll(mode, true);
 		auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
 		for (;;)
 		{

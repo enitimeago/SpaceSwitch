@@ -27,5 +27,8 @@ void EngineEnabled(bool);
 bool EngineSawHeadset();
 // Loader-safe: atomic stores only; caller holds externalFence.
 void EngineStopEffects() noexcept;
+// Whether, and why, another driver owns alignment this session (latched). Upstream SpaceSync wins over a
+// standalone QuestLHSync: two drivers rewriting the same poses would fight, so SpaceSwitch yields entirely.
+alignment::Yield CurrentYield();
 bool ExternalLoaded();
 }

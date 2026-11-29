@@ -1,5 +1,37 @@
 # Notice of modification
 
+## SpaceSwitch
+
+SpaceSwitch is a modified version of OpenVR-SpaceSync by Shinyflvres
+(https://github.com/shinyflvre/OpenVR-SpaceSync), itself a modified version of OpenVR-SpaceOverride
+by Nyabsi (see below). Modifications to OpenVR-SpaceSync were made beginning on 2026-11-29 by
+enitimeago. The license is unchanged (AGPL-3.0-only). SpaceSwitch is not affiliated with or
+endorsed by SpaceSync's author.
+
+- Modified work: OpenVR-SpaceSync, Copyright (C) 2026 Shinyflvres
+- Modified by: enitimeago
+- First modified release: 2026-11-29
+- License: AGPL-3.0-only, see LICENSE
+
+Changes from OpenVR-SpaceSync:
+
+- Rebrand to SpaceSwitch, so it never shares an identity with SpaceSync: exe, driver name, SteamVR
+  app key, IPC pipe, registry keys, kernel object names, log/lock files and installer. All of them
+  are in include/shared/Brand.h; tests/brand_check.py fails if an upstream one comes back.
+- SpaceSync's calibration profiles and base station lock references are imported read-only until
+  SpaceSwitch has saved its own.
+- The driver leaves every pose alone while SpaceSync's driver is loaded in SteamVR, and reports why
+  (alignment::Yield) so the UI says so. The installer offers to uninstall SpaceSync, keeping its
+  calibration and its uninstaller if that fails, and never installs into SpaceSync's folder.
+- No automatic base station power commands while SpaceSync's driver is loaded or its overlay runs,
+  checked whenever such a command would be sent.
+- SteamVR app registration: an entry is SpaceSwitch's only if it is this install's manifest or declares
+  SpaceSwitch's app key, so SpaceSync's registration is never removed.
+
+The notice for OpenVR-SpaceSync follows.
+
+## OpenVR-SpaceSync
+
 OpenVR-SpaceSync is a modified version of OpenVR-SpaceOverride by Nyabsi
 (https://github.com/Nyabsi/OpenVR-SpaceOverride). Modifications to the original work were made
 beginning on 2026-08-23 by Shinyflvres. The original project is licensed under the GNU Affero

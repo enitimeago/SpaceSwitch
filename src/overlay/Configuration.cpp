@@ -3,6 +3,7 @@
 
 #include "Configuration.h"
 #include "Localization.h"
+#include "Brand.h"
 
 #include <Windows.h>
 
@@ -438,9 +439,11 @@ static void LogRegistryResult(LSTATUS result)
 	std::cerr << "Opening registry key: " << message << std::endl;
 }
 
-static const char *RegistryKey = "Software\\SpaceSync";
-// Old OpenVR-SpaceOverride profiles are read as fallback so nobody has to recalibrate.
-static const char *LegacyRegistryKey = "Software\\OpenVR-SpaceOverride";
+static const char *RegistryKey = BRAND_SETTINGS_KEY;
+// Until SpaceSwitch has saved once, upstream SpaceSync's profiles (and before those, OpenVR-SpaceOverride's)
+// are imported so nobody has to recalibrate. They are only ever read: switching back to upstream finds its
+// settings exactly as it left them, and a newer upstream can change its format without affecting ours.
+static const char *ImportRegistryKeys[] = { UPSTREAM_SETTINGS_KEY, LEGACY_SETTINGS_KEY };
 
 static std::string ReadRegistryValue(const char *key)
 {
@@ -469,8 +472,14 @@ static std::string ReadRegistryValue(const char *key)
 static std::string ReadRegistryKey()
 {
 	std::string str = ReadRegistryValue(RegistryKey);
-	if (str.empty())
-		str = ReadRegistryValue(LegacyRegistryKey);
+	for (const char *key : ImportRegistryKeys)
+	{
+		if (!str.empty())
+			break;
+		str = ReadRegistryValue(key);
+		if (!str.empty())
+			std::cerr << "Importing profiles from HKCU Local Settings\\" << key << " (read only)" << std::endl;
+	}
 	return str;
 }
 

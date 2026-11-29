@@ -27,7 +27,7 @@ using namespace ui;
 float UserInterface::sLangZoneMinX = 0.0f;
 float UserInterface::sLangZoneMaxX = 0.0f;
 
-static const char* kCreditLine = "SpaceSync Beta by Shinyflvres. A modified version of OpenVR-SpaceOverride by Nyabsi (AGPL-3.0). Thanks to tach/pushrax for SpaceCalibrator.";
+static const char* kCreditLine = "SpaceSwitch by enitimeago, a fork of SpaceSwitch by Shinyflvres and OpenVR-SpaceOverride by Nyabsi (AGPL-3.0). Thanks to tach/pushrax for SpaceCalibrator.";
 
 namespace
 {
@@ -161,22 +161,28 @@ UserInterface::Status UserInterface::BuildStatus(const VRState& state) const
 
 	if (vr::VRSystem() && !DriverConnected())
 	{
-		s.headline = "SpaceSync driver not loaded";
-		s.detail = "Restart SteamVR and enable the SpaceSync add-on";
+		s.headline = "SpaceSwitch driver not loaded";
+		s.detail = "Restart SteamVR and enable the SpaceSwitch add-on";
+		s.color = P.danger;
+	}
+	else if (CalCtx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync)
+	{
+		s.headline = "SpaceSync is also installed";
+		s.detail = "Uninstall SpaceSync, then restart SteamVR";
 		s.color = P.danger;
 	}
 	else if (CalCtx.externalAligner)
 	{
 		// Not an error: QuestLHSync has this headset, SpaceSync stays out of its way.
 		s.headline = CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::Nobody ? "Waiting for the headset module." : "QuestLHSync is aligning this headset";
-  s.detail = CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External ? "External QuestLHSync owns alignment; this choice has no effect." : "Select SpaceSync alignment method to calibrate.";
+  s.detail = CalCtx.driverStatus.yieldReason == protocol::YieldReason::StandaloneQuestLHSync ? "External QuestLHSync owns alignment; this choice has no effect." : "Select SpaceSync alignment method to calibrate.";
 		s.color = P.textMuted;
 	}
 	else if (!CalCtx.validProfile && CalCtx.otherHeadset)
 	{
 		// Not an error either: another tool may be aligning this headset.
 		s.headline = "No calibration for this headset";
-		s.detail = "SpaceSync leaves it untouched";
+		s.detail = "SpaceSwitch leaves it untouched";
 		s.color = P.textMuted;
 	}
 	else if (!CalCtx.validProfile)
@@ -275,7 +281,7 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 
 	WindowAction action = WindowAction::None;
 
-	if (ImGui::Begin("SpaceSync", nullptr, flags))
+	if (ImGui::Begin("SpaceSwitch", nullptr, flags))
 	{
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), Col(P.card));
@@ -292,12 +298,19 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 		y = ImGui::GetCursorPosY();
 
 		// Keep the conflict visible on every tab, outside the scrolling page.
-		if (DriverConnected() && (CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External ||
+		if (DriverConnected() && CalCtx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync)
+		{
+			ImGui::SetCursorPos(ImVec2(px(24.0f), y + px(10.0f)));
+			TextWrapped(F.semibold, 12.0f, P.yellow, W / S() - 48.0f,
+				"SpaceSync is also installed and its driver is running, so SpaceSwitch is leaving all tracking alone. Close SteamVR, uninstall SpaceSync from Windows Settings (your calibration is kept), then restart SteamVR.");
+			y = ImGui::GetCursorPosY() + px(10.0f);
+		}
+		else if (DriverConnected() && (CalCtx.driverStatus.yieldReason == protocol::YieldReason::StandaloneQuestLHSync ||
 			CalCtx.driverStatus.cameraInitReason == 2 || CalCtx.driverStatus.cameraInitReason == 3))
 		{
 			ImGui::SetCursorPos(ImVec2(px(24.0f), y + px(10.0f)));
 			TextWrapped(F.semibold, 12.0f, P.yellow, W / S() - 48.0f,
-				"Standalone QuestLHSync detected: SpaceSync's built-in cameras are idle. Close SteamVR. Use the SpaceSync installer for the standard location; for custom paths run vrpathreg removedriver, or move runtime-local copies out of SteamVR's drivers folder. See README: Camera setup and migration. Keep QuestLHSync state files and restart SteamVR.");
+				"Standalone QuestLHSync detected: SpaceSwitch's built-in cameras are idle. Close SteamVR. Use the SpaceSwitch installer for the standard location; for custom paths run vrpathreg removedriver, or move runtime-local copies out of SteamVR's drivers folder. See README: Camera setup and migration. Keep QuestLHSync state files and restart SteamVR.");
 			y = ImGui::GetCursorPosY() + px(10.0f);
 		}
 
@@ -388,8 +401,8 @@ UserInterface::WindowAction UserInterface::RenderTitleBar()
 	dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, h), Col(P.titleBar));
 	dl->AddRectFilled(ImVec2(0, h - 1.0f), ImVec2(W, h), Col(P.border));
 
-	ImVec2 ts = TextSize(F.semibold, 12.5f, "SpaceSync");
-	DrawText(dl, F.semibold, 12.5f, ImVec2(px(14.0f), (h - ts.y) * 0.5f), P.textTitle, "SpaceSync");
+	ImVec2 ts = TextSize(F.semibold, 12.5f, "SpaceSwitch");
+	DrawText(dl, F.semibold, 12.5f, ImVec2(px(14.0f), (h - ts.y) * 0.5f), P.textTitle, "SpaceSwitch");
 
 	{
 		static const char* kLangNames[4] = { "English", "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", "\xE4\xB8\xAD\xE6\x96\x87", "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4" };
@@ -873,8 +886,7 @@ void UserInterface::RenderCamera()
 	camera.Poll();
 	const auto& s = camera.status;
 	const float w = PageDesignWidth();
-	const bool external = DriverConnected() &&
-		CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External;
+	const bool external = DriverConnected() && CalCtx.driverStatus.yieldReason == protocol::YieldReason::StandaloneQuestLHSync;
 	const auto bounded = [](const auto& value) { return std::string(value, strnlen(value, sizeof value)); };
 	auto text = [&](const char* value, unsigned color) { TextWrapped(F.regular, 13.0f, color, w, value); };
 	auto compact = [&](const char* value) {
@@ -890,6 +902,11 @@ void UserInterface::RenderCamera()
 
 	// Keep irrelevant states to a single line; do not show inert dashboard cards.
 	auto page = [&]() {
+		if (DriverConnected() && CalCtx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync)
+		{
+			text("Cameras are off while SpaceSync's driver is loaded. Uninstall SpaceSync and restart SteamVR.", P.textMuted);
+			return;
+		}
 		if (!external && DriverConnected() && CalCtx.driverStatus.cameraInitReason == 1)
 		{
 			text("Cameras disabled by driver_questlhsync.enable. Restart SteamVR after enabling.", P.textMuted);
@@ -909,7 +926,7 @@ void UserInterface::RenderCamera()
 		SectionHeader("Camera alignment", w);
 		if (external) Hint("Showing the standalone QuestLHSync driver.", w);
 		else if (DriverConnected() && CalCtx.driverStatus.cameraInitReason == 0)
-			Hint("Showing SpaceSync's built-in QuestLHSync engine.", w);
+			Hint("Showing SpaceSwitch's built-in QuestLHSync engine.", w);
 		else Hint("Camera status from QuestLHSync shared memory; driver source is unconfirmed.", w);
 		if (!external && DriverConnected())
 		{
@@ -1083,7 +1100,7 @@ void UserInterface::RenderLighthouse()
 	VSpace(18.0f);
 
 	if (CheckboxRow("Basestation Management",
-		"SpaceSync connects to your basestations over Bluetooth LE to show and switch their power state. Turn this off if another tool (for example Oyasumi) already controls your basestations, or if the Bluetooth scanning interferes with other BLE devices such as a heart rate monitor used by HRtoOSC.",
+		"SpaceSwitch connects to your basestations over Bluetooth LE to show and switch their power state. Turn this off if another tool (for example Oyasumi) already controls your basestations, or if the Bluetooth scanning interferes with other BLE devices such as a heart rate monitor used by HRtoOSC.",
 		&CalCtx.basestationManagement, maxW))
 	{
 		lighthouse::SetManaged(CalCtx.basestationManagement);
@@ -1095,7 +1112,7 @@ void UserInterface::RenderLighthouse()
 	if (!CalCtx.basestationManagement)
 	{
 		VSpace(12.0f);
-		TextWrapped(F.regular, 12.5f, P.textDim, maxW, "Basestation management is off. SpaceSync does not scan for or connect to any Bluetooth LE devices, so it will not conflict with tools like Oyasumi or HRtoOSC.");
+		TextWrapped(F.regular, 12.5f, P.textDim, maxW, "Basestation management is off. SpaceSwitch does not scan for or connect to any Bluetooth LE devices, so it will not conflict with tools like Oyasumi or HRtoOSC.");
 		return;
 	}
 
@@ -1110,19 +1127,19 @@ void UserInterface::RenderLighthouse()
 	}
 
 	if (CheckboxRow("Dynamic Power",
-		"When enabled, SpaceSync wakes up all basestations as soon as it runs. When SpaceSync gets closed, it puts all basestations into standby or sleep (see Dynamic Power Mode).",
+		"When enabled, SpaceSwitch wakes up all basestations as soon as it runs. When SpaceSwitch gets closed, it puts all basestations into standby or sleep (see Dynamic Power Mode).",
 		&CalCtx.dynamicBasestationPower, maxW))
 	{
 		lighthouse::SetAutoWake(CalCtx.dynamicBasestationPower);
 		if (CalCtx.dynamicBasestationPower)
-			lighthouse::RequestPowerAll(lighthouse::Power::Awake);
+			lighthouse::RequestPowerAll(lighthouse::Power::Awake, true);
 		SaveProfile(CalCtx);
 	}
 	if (CalCtx.dynamicBasestationPower)
 	{
 		static const char* const powerModes[] = { "Standby", "Sleep" };
 		if (DropdownRow("Dynamic Power Mode",
-			"What the basestations do when SpaceSync closes. Standby wakes up faster, sleep uses less power.",
+			"What the basestations do when SpaceSwitch closes. Standby wakes up faster, sleep uses less power.",
 			&CalCtx.dynamicPowerMode, powerModes, 2, maxW))
 			SaveProfile(CalCtx);
 	}
@@ -1308,14 +1325,14 @@ void UserInterface::RenderSmoothing()
 	SectionHeader("Latency Compensation", maxW);
 	VSpace(10.0f);
 	TextWrapped(F.regular, 12.5f, P.textMuted, maxW,
-		"Lighthouse devices reach the headset about 40-60 ms late. SpaceSync predicts where they are right now and learns your movement while you play. "
+		"Lighthouse devices reach the headset about 40-60 ms late. SpaceSwitch predicts where they are right now and learns your movement while you play. "
 		"100% removes the delay, 0% turns the prediction off. Lower it if devices overshoot when you stop quickly.");
 	VSpace(12.0f);
 	changed |= SliderRow("Strength", "", &CalCtx.latencyCompensation, 0.0, 100.0, "%.0f %%", maxW, 90.0f, 76.0f);
 	if (CalCtx.noHeadTracker && CalCtx.validProfile && !CalCtx.calibrationLatencyValid)
 	{
 		VSpace(8.0f);
-		TextWrapped(F.regular, 12.5f, P.textDim, maxW, "Not active yet without a head tracker. Calibrate once so SpaceSync can measure the delay.");
+		TextWrapped(F.regular, 12.5f, P.textDim, maxW, "Not active yet without a head tracker. Calibrate once so SpaceSwitch can measure the delay.");
 	}
 	VSpace(24.0f);
 
@@ -1660,12 +1677,12 @@ void UserInterface::RenderHeadsetProfiles(float fullW)
  }
  if (CalCtx.driverStatus.cameraInitReason == 1) Hint("Cameras disabled by driver_questlhsync.enable. Restart SteamVR after enabling.", fullW);
  if (CalCtx.driverStatus.cameraInitReason == 2 || CalCtx.driverStatus.cameraInitReason == 4) Hint("Built-in cameras unavailable. Unregister standalone QuestLHSync and restart SteamVR; check the driver log.", fullW);
- if (CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External) Hint("External QuestLHSync owns alignment; this choice has no effect.", fullW);
- if (CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::External && !CalCtx.externalCameraActive) Hint("External QuestLHSync is idle or its status is unavailable.", fullW);
+ if (CalCtx.driverStatus.yieldReason == protocol::YieldReason::StandaloneQuestLHSync) Hint("External QuestLHSync owns alignment; this choice has no effect.", fullW);
+ if (CalCtx.driverStatus.yieldReason == protocol::YieldReason::StandaloneQuestLHSync && !CalCtx.externalCameraActive) Hint("External QuestLHSync is idle or its status is unavailable.", fullW);
  if (CalCtx.driverStatus.cameraRestartRequired) Hint("Headset changed: restart SteamVR to use cameras.", fullW);
  else if (CalCtx.alignmentMethod == protocol::AlignmentMethod::Cameras && CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::Nobody) Hint("Waiting for the headset module.", fullW);
 	VSpace(12.0f);
-	Hint("Each headset keeps its own calibration and tracking settings, and SpaceSync switches to it when that headset connects. A headset without one is left untouched, so another tool can align it.", fullW);
+	Hint("Each headset keeps its own calibration and tracking settings, and SpaceSwitch switches to it when that headset connects. A headset without one is left untouched, so another tool can align it.", fullW);
 	VSpace(12.0f);
 
 	auto profiles = ListHeadsetProfiles();

@@ -49,6 +49,7 @@
 #include "Theme.h"
 #include "Sound.h"
 #include "Lighthouse.h"
+#include "Brand.h"
 
 static bool g_desktopPreview = false;
 static bool g_desktopForced = false;
@@ -76,7 +77,8 @@ static void BeginClose()
     MarkExiting();
 #endif
     size_t stationCount = lighthouse::Stations().size();
-    if (!g_desktopForced && !g_handoverToVrInstance && CalCtx.basestationManagement && CalCtx.dynamicBasestationPower && stationCount > 0)
+    if (!g_desktopForced && !g_handoverToVrInstance && CalCtx.basestationManagement && CalCtx.dynamicBasestationPower && stationCount > 0
+        && lighthouse::AutomaticPowerAllowed())
     {
         lighthouse::Note("close requested (X), showing power-down screen");
         g_shutdownScreen = true;
@@ -118,10 +120,10 @@ static void SignalNamedEvent(const char* name)
 static void MarkExiting()
 {
     if (!g_exitingMarker)
-        g_exitingMarker = CreateEventA(NULL, TRUE, TRUE, "SpaceSyncExiting");
+        g_exitingMarker = CreateEventA(NULL, TRUE, TRUE, BRAND_OBJECT_PREFIX "Exiting");
 }
 
-static bool SteamVRProcessRunning()
+static bool ProcessRunning(const char* exe)
 {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE)
@@ -133,7 +135,7 @@ static bool SteamVRProcessRunning()
     {
         do
         {
-            if (_stricmp(entry.szExeFile, "vrserver.exe") == 0)
+            if (_stricmp(entry.szExeFile, exe) == 0)
             {
                 found = true;
                 break;
@@ -144,9 +146,14 @@ static bool SteamVRProcessRunning()
     return found;
 }
 
+static bool SteamVRProcessRunning()
+{
+    return ProcessRunning("vrserver.exe");
+}
+
 static bool AcquireInstance()
 {
-    HANDLE mutex = CreateMutexA(NULL, FALSE, "SpaceSyncSingleInstance");
+    HANDLE mutex = CreateMutexA(NULL, FALSE, BRAND_OBJECT_PREFIX "SingleInstance");
     if (!mutex)
         return true;
 
@@ -154,21 +161,21 @@ static bool AcquireInstance()
     bool owner = w == WAIT_OBJECT_0 || w == WAIT_ABANDONED;
     if (!owner)
     {
-        bool desktopRunning = NamedEventExists("SpaceSyncDesktopInstance");
-        bool exiting = NamedEventExists("SpaceSyncExiting");
+        bool desktopRunning = NamedEventExists(BRAND_OBJECT_PREFIX "DesktopInstance");
+        bool exiting = NamedEventExists(BRAND_OBJECT_PREFIX "Exiting");
         bool takeOver = (!g_desktopPreview && desktopRunning) || g_handoverLaunch || exiting;
         if (takeOver)
         {
             if (!g_desktopPreview && desktopRunning)
             {
                 lighthouse::Note("steamvr instance: asking the desktop instance to hand over");
-                SignalNamedEvent("SpaceSyncHandover");
+                SignalNamedEvent(BRAND_OBJECT_PREFIX "Handover");
             }
             for (int i = 0; i < 240 && !owner; i++)
             {
                 w = WaitForSingleObject(mutex, 250);
                 owner = w == WAIT_OBJECT_0 || w == WAIT_ABANDONED;
-                if (!owner && !NamedEventExists("SpaceSyncDesktopInstance") && !NamedEventExists("SpaceSyncExiting"))
+                if (!owner && !NamedEventExists(BRAND_OBJECT_PREFIX "DesktopInstance") && !NamedEventExists(BRAND_OBJECT_PREFIX "Exiting"))
                     break;
             }
         }
@@ -177,17 +184,17 @@ static bool AcquireInstance()
     if (!owner)
     {
         lighthouse::Note("second launch: another instance is running, bringing it to front");
-        SignalNamedEvent("SpaceSyncShowWindow");
+        SignalNamedEvent(BRAND_OBJECT_PREFIX "ShowWindow");
         CloseHandle(mutex);
         return false;
     }
 
     g_instanceMutex = mutex;
-    g_showWindowEvent = CreateEventA(NULL, FALSE, FALSE, "SpaceSyncShowWindow");
+    g_showWindowEvent = CreateEventA(NULL, FALSE, FALSE, BRAND_OBJECT_PREFIX "ShowWindow");
     if (g_desktopPreview)
     {
-        g_desktopMarker = CreateEventA(NULL, TRUE, TRUE, "SpaceSyncDesktopInstance");
-        g_handoverEvent = CreateEventA(NULL, FALSE, FALSE, "SpaceSyncHandover");
+        g_desktopMarker = CreateEventA(NULL, TRUE, TRUE, BRAND_OBJECT_PREFIX "DesktopInstance");
+        g_handoverEvent = CreateEventA(NULL, FALSE, FALSE, BRAND_OBJECT_PREFIX "Handover");
     }
     return true;
 }
@@ -205,13 +212,13 @@ static void ReleaseInstance()
 static bool AutoLaunchInitialized()
 {
     DWORD value = 0, size = sizeof(value);
-    return RegGetValueA(HKEY_CURRENT_USER, "Software\\SpaceSync", "AutoLaunchInitialized", RRF_RT_REG_DWORD, NULL, &value, &size) == ERROR_SUCCESS && value == 1;
+    return RegGetValueA(HKEY_CURRENT_USER, BRAND_USER_KEY, "AutoLaunchInitialized", RRF_RT_REG_DWORD, NULL, &value, &size) == ERROR_SUCCESS && value == 1;
 }
 
 static void MarkAutoLaunchInitialized()
 {
     DWORD value = 1;
-    RegSetKeyValueA(HKEY_CURRENT_USER, "Software\\SpaceSync", "AutoLaunchInitialized", REG_DWORD, &value, sizeof(value));
+    RegSetKeyValueA(HKEY_CURRENT_USER, BRAND_USER_KEY, "AutoLaunchInitialized", REG_DWORD, &value, sizeof(value));
 }
 #endif
 
@@ -246,9 +253,9 @@ static float g_hmd_refresh_rate = 90.0f;
 static bool g_tracking_lost = false;
 static uint64_t g_tracking_lost_time = 0;
 
-#define APP_KEY     "Shinyflvres.SpaceSync"
-#define APP_NAME    "SpaceSync"
-#define NOTIFY_KEY  "Shinyflvres.SpaceSyncNotifier"
+#define APP_KEY     BRAND_APP_KEY
+#define APP_NAME    BRAND_NAME
+#define NOTIFY_KEY  BRAND_NOTIFY_KEY
 
 #define WIN_WIDTH   1080
 #define WIN_HEIGHT  700
@@ -291,7 +298,7 @@ static auto ActivateMultipleDrivers() -> void
 
 static auto CreateNotificationOverlay() -> void
 {
-    vr::VROverlay()->CreateOverlay(NOTIFY_KEY, "SpaceSync Notification", &g_notifyOverlayHandle);
+    vr::VROverlay()->CreateOverlay(NOTIFY_KEY, BRAND_NAME " Notification", &g_notifyOverlayHandle);
 
     vr::HmdMatrix34_t m = {
         1.0f, 0.0f, 0.0f,  0.0f,
@@ -498,7 +505,7 @@ int main(int argc, char** argv)
 
     lighthouse::SetManaged(CalCtx.basestationManagement);
     if (!g_desktopForced && CalCtx.basestationManagement && CalCtx.dynamicBasestationPower)
-        lighthouse::SetAutoWake(true);
+        lighthouse::SetAutoWake(true); // Each wake is checked against lighthouse::AutomaticPowerAllowed().
     lighthouse::EnsureScanning();
 
     SDL_Event event = {};
@@ -733,7 +740,8 @@ int main(int argc, char** argv)
 #ifdef _WIN32
     MarkExiting();
 #endif
-    if (!g_exitStandbyDone && !g_desktopForced && !g_handoverToVrInstance && CalCtx.basestationManagement && CalCtx.dynamicBasestationPower)
+    if (!g_exitStandbyDone && !g_desktopForced && !g_handoverToVrInstance && CalCtx.basestationManagement && CalCtx.dynamicBasestationPower
+        && lighthouse::AutomaticPowerAllowed())
         lighthouse::PowerDownAllAndWait(ExitPowerMode(), 8000);
     lighthouse::Note("teardown");
     lighthouse::Shutdown();
@@ -796,17 +804,53 @@ static bool EditJsonFile(const std::string& path, const std::function<void(picoj
     return (bool)out;
 }
 
-static std::string LowerCase(std::string s)
+// Same file, or the same path once made absolute and normalised (compared case-insensitively), so a
+// path still matches while its file is missing.
+static bool SamePath(const std::filesystem::path& a, const std::filesystem::path& b)
 {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)tolower(c); });
-    return s;
+    std::error_code ec;
+    if (std::filesystem::equivalent(a, b, ec))
+        return true;
+    auto normal = [](const std::filesystem::path& p) {
+        std::error_code e;
+        auto full = std::filesystem::absolute(p, e);
+        return (e ? p : full).lexically_normal().make_preferred().wstring();
+    };
+    return _wcsicmp(normal(a).c_str(), normal(b).c_str()) == 0;
 }
 
-static bool IsSpaceSyncManifestPath(const std::string& path)
+// Whether a manifest_paths entry in appconfig.json is SpaceSwitch's: this install's manifest (even while
+// its file is missing), or a readable manifest that declares our app key, such as one left by an install
+// in another folder. Nothing else is ours to remove, upstream SpaceSync's entry included; an unreadable
+// entry elsewhere (a missing file, an unplugged drive) is left alone.
+static bool IsOwnManifest(const std::string& entry, const std::string& ours)
 {
-    std::string lower = LowerCase(path);
-    const std::string tail = "spacesync\\manifest.vrmanifest";
-    return lower.size() >= tail.size() && lower.compare(lower.size() - tail.size(), tail.size(), tail) == 0;
+    const std::filesystem::path path(reinterpret_cast<const char8_t*>(entry.c_str())); // appconfig.json is UTF-8
+    if (SamePath(path, std::filesystem::path(ours)))
+        return true;
+
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return false;
+    std::stringstream buf;
+    buf << in.rdbuf();
+    picojson::value root;
+    if (!picojson::parse(root, buf.str()).empty() || !root.is<picojson::object>())
+        return false;
+    const auto& obj = root.get<picojson::object>();
+    auto apps = obj.find("applications");
+    if (apps == obj.end() || !apps->second.is<picojson::array>())
+        return false;
+    for (const auto& app : apps->second.get<picojson::array>())
+    {
+        if (!app.is<picojson::object>())
+            continue;
+        const auto& fields = app.get<picojson::object>();
+        auto key = fields.find("app_key");
+        if (key != fields.end() && key->second.is<std::string>() && _stricmp(key->second.get<std::string>().c_str(), APP_KEY) == 0)
+            return true;
+    }
+    return false;
 }
 
 static int WriteManifestRegistration(bool install)
@@ -824,7 +868,7 @@ static int WriteManifestRegistration(bool install)
         auto it = obj.find("manifest_paths");
         if (it != obj.end() && it->second.is<picojson::array>())
             for (const auto& v : it->second.get<picojson::array>())
-                if (!v.is<std::string>() || !IsSpaceSyncManifestPath(v.get<std::string>()))
+                if (!v.is<std::string>() || !IsOwnManifest(v.get<std::string>(), manifest))
                     paths.push_back(v);
         if (install)
             paths.push_back(picojson::value(manifest));
@@ -876,6 +920,45 @@ static int WriteActivateMultipleDrivers()
         return -3;
     }
     return 0;
+}
+
+// Diagnostic: whether automatic base station power commands would be sent right now, and if not why.
+// Exit code 0 allowed, 1 SpaceSync's overlay runs, 2 SpaceSync's driver is loaded, 3 unknown (blocked).
+// Needs no Bluetooth, so the detection can be checked on a PC without an adapter.
+static int CheckPowerGuardCommand()
+{
+    // A GUI-subsystem exe has no console: write to the caller's, unless output is redirected.
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if ((out == NULL || out == INVALID_HANDLE_VALUE) && AttachConsole(ATTACH_PARENT_PROCESS))
+    {
+        FILE* ignored = nullptr;
+        freopen_s(&ignored, "CONOUT$", "w", stdout);
+        printf("\n");
+    }
+
+    auto r = lighthouse::CheckPowerGuard();
+    printf("vrserver.exe processes found: %d\n", r.vrservers);
+    int code = 3;
+    switch (r.guard)
+    {
+    case lighthouse::PowerGuard::Allowed:
+        printf("allowed: no SpaceSync overlay running and no SpaceSync driver loaded in vrserver\n");
+        code = 0;
+        break;
+    case lighthouse::PowerGuard::UpstreamOverlay:
+        printf("blocked: SpaceSync's overlay (" UPSTREAM_OVERLAY_EXE ") is running\n");
+        code = 1;
+        break;
+    case lighthouse::PowerGuard::UpstreamDriver:
+        printf("blocked: SpaceSync's driver (" UPSTREAM_DRIVER_DLL ") is loaded in vrserver\n");
+        code = 2;
+        break;
+    case lighthouse::PowerGuard::Unknown:
+        printf("blocked: could not tell (%s failed, error %lu)\n", r.step, r.error);
+        break;
+    }
+    fflush(stdout);
+    return code;
 }
 
 // For the installer, which can only unregister the standalone QuestLHSync installer's standard
@@ -981,5 +1064,9 @@ static auto HandleCommandLine(int argc, char** argv) -> void
     else if (arg == "-standaloneregistered")
     {
         exit(CheckStandaloneQuestLHSyncRegistered());
+    }
+    else if (arg == "-checkpowerguard")
+    {
+        exit(CheckPowerGuardCommand());
     }
 }

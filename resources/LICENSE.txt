@@ -18,3 +18,8 @@ SpaceSync is a modified version of OpenVR-SpaceOverride.
 Modifications Copyright (C) 2026 Shinyflvres, first modified release 2026-08-23.
 The license is unchanged (AGPL-3.0-only). See NOTICE.md in the source repository
 (https://github.com/shinyflvre/OpenVR-SpaceSync) for the list of changes.
+
+SpaceSwitch is a modified version of SpaceSync.
+Modifications Copyright (C) 2026 enitimeago, first modified release 2026-11-29.
+The license is unchanged (AGPL-3.0-only). See NOTICE.md in SpaceSwitch's source
+repository for the list of changes.

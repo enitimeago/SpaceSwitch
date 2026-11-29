@@ -2,14 +2,14 @@ REM Added by Shinyflvres, 2026-08-23. Part of SpaceSync, a modified version of O
 @echo off
 setlocal EnableDelayedExpansion
 REM ---------------------------------------------------------------------------
-REM SpaceSync: build everything + create the NSIS installer.
+REM SpaceSwitch: build everything + create the NSIS installer.
 REM
 REM   build.bat            configure (if needed) + build + copy + installer
 REM   build.bat clean      delete out\build\x64-release first, then do the above
 REM   build.bat nopack     build + copy only, skip the installer
 REM
 REM Requirements: Visual Studio (C++ workload, ships CMake + Ninja), Vulkan SDK,
-REM NSIS (makensis). Output: dev-resources\SpaceSync_Installer.exe
+REM NSIS (makensis). Output: dev-resources\SpaceSwitch_Installer.exe
 REM ---------------------------------------------------------------------------
 
 set "ROOT=%~dp0"
@@ -94,14 +94,14 @@ cmake --build "%BUILD_DIR%"
 if errorlevel 1 goto :fail
 
 REM --- Collect files where installer.nsi expects them ----------------------------
-tasklist /FI "IMAGENAME eq SpaceSync.exe" 2>nul | findstr /I "SpaceSync.exe" >nul && (
-    echo [build] Closing running SpaceSync so files can be replaced ...
-    taskkill /IM SpaceSync.exe /F >nul 2>nul
+tasklist /FI "IMAGENAME eq SpaceSwitch.exe" 2>nul | findstr /I "SpaceSwitch.exe" >nul && (
+    echo [build] Closing running SpaceSwitch so files can be replaced ...
+    taskkill /IM SpaceSwitch.exe /F >nul 2>nul
     timeout /t 1 /nobreak >nul
 )
 echo [build] Copying overlay files to bin\ ...
 if not exist "%ROOT%\bin" mkdir "%ROOT%\bin"
-copy /Y "%BUILD_DIR%\SpaceSync.exe" "%ROOT%\bin\" >nul || goto :fail
+copy /Y "%BUILD_DIR%\SpaceSwitch.exe" "%ROOT%\bin\" >nul || goto :fail
 copy /Y "%ROOT%\resources\LICENSE"             "%ROOT%\bin\" >nul || goto :fail
 copy /Y "%ROOT%\resources\LICENSE.txt"         "%ROOT%\bin\" >nul || goto :fail
 copy /Y "%ROOT%\NOTICE.md"                    "%ROOT%\bin\" >nul || goto :fail
@@ -119,8 +119,8 @@ if not exist "%ROOT%\bin\openvr_api.dll" (
 
 echo [build] Copying driver to dev-resources\driver\bin\win64\ ...
 if not exist "%ROOT%\dev-resources\driver\bin\win64" mkdir "%ROOT%\dev-resources\driver\bin\win64"
-copy /Y "%BUILD_DIR%\driver_spacesync.dll" "%ROOT%\dev-resources\driver\bin\win64\" >nul || goto :fail
-if exist "%ROOT%\dev-resources\driver\bin\win64\driver_spaceoverride.dll" del /Q "%ROOT%\dev-resources\driver\bin\win64\driver_spaceoverride.dll"
+copy /Y "%BUILD_DIR%\driver_spaceswitch.dll" "%ROOT%\dev-resources\driver\bin\win64\" >nul || goto :fail
+for %%D in (driver_spaceoverride.dll driver_spacesync.dll) do if exist "%ROOT%\dev-resources\driver\bin\win64\%%D" del /Q "%ROOT%\dev-resources\driver\bin\win64\%%D"
 
 if "%DO_PACK%"=="0" (
     echo [build] Done ^(no installer requested^).
@@ -136,7 +136,7 @@ popd
 if not "%NSIS_RC%"=="0" goto :fail
 
 echo.
-echo [build] OK: %ROOT%\dev-resources\SpaceSync_Installer.exe
+echo [build] OK: %ROOT%\dev-resources\SpaceSwitch_Installer.exe
 goto :eof
 
 :fail

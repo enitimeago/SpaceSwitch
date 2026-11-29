@@ -110,7 +110,7 @@ target_link_libraries(SpaceSync
 )
 
 if (WIN32)
-    set_target_properties(SpaceSync PROPERTIES WIN32_EXECUTABLE TRUE)
+    set_target_properties(SpaceSync PROPERTIES WIN32_EXECUTABLE TRUE OUTPUT_NAME SpaceSwitch)
     target_link_options(SpaceSync PRIVATE "/ENTRY:mainCRTStartup")
     target_compile_options(SpaceSync PRIVATE "/utf-8")
 endif()
@@ -141,7 +141,8 @@ target_link_libraries(driver_spacesync PRIVATE
 )
 
 set_property(TARGET driver_spacesync PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
-set_target_properties(driver_spacesync PROPERTIES PREFIX "")
+# Output names follow include/shared/Brand.h; target names stay upstream's to keep merges small.
+set_target_properties(driver_spacesync PROPERTIES PREFIX "" OUTPUT_NAME driver_spaceswitch)
 
 add_executable(qlhs_ownership_test tests/AlignmentOwnershipTest.cpp)
 target_include_directories(qlhs_ownership_test PRIVATE include/driver)
@@ -152,7 +153,7 @@ target_include_directories(qlhs_installation_test PRIVATE include/driver "${QLHS
 target_link_libraries(qlhs_installation_test PRIVATE OpenVR::Driver)
 
 add_executable(qlhs_lifetime_test tests/HookLifetimeTest.cpp src/driver/Logging.cpp)
-target_include_directories(qlhs_lifetime_test PRIVATE include/driver)
+target_include_directories(qlhs_lifetime_test PRIVATE include/driver include/shared)
 target_link_libraries(qlhs_lifetime_test PRIVATE MinHook)
 add_executable(qlhs_load_fence_test tests/ExternalLoadFenceTest.cpp)
 target_include_directories(qlhs_load_fence_test PRIVATE include/driver)
@@ -160,9 +161,13 @@ target_include_directories(qlhs_load_fence_test PRIVATE include/driver)
 add_library(qlhs_standalone_fixture SHARED tests/StandaloneDllFixture.cpp)
 set_target_properties(qlhs_standalone_fixture PROPERTIES PREFIX "" OUTPUT_NAME driver_questlhsync
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-fixtures")
+# The same fixture named like upstream SpaceSync's driver: qlhs_dll_watch_test <questlhsync dll> <spacesync dll>
+add_library(qlhs_upstream_fixture SHARED tests/StandaloneDllFixture.cpp)
+set_target_properties(qlhs_upstream_fixture PROPERTIES PREFIX "" OUTPUT_NAME driver_spacesync
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test-fixtures")
 add_executable(qlhs_dll_watch_test tests/StandaloneDllWatchTest.cpp)
-target_include_directories(qlhs_dll_watch_test PRIVATE include/driver)
-add_dependencies(qlhs_dll_watch_test qlhs_standalone_fixture)
+target_include_directories(qlhs_dll_watch_test PRIVATE include/driver include/shared)
+add_dependencies(qlhs_dll_watch_test qlhs_standalone_fixture qlhs_upstream_fixture)
 
 add_executable(qlhs_policy_test tests/AlignmentPolicyTest.cpp)
 target_include_directories(qlhs_policy_test PRIVATE include/driver include/shared)

@@ -36,7 +36,7 @@ vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriver
 	VR_INIT_SERVER_DRIVER_CONTEXT(pDriverContext);
 
 	OpenLogFile();
-	LOG("SpaceSync driver " SPACECAL_VERSION_STRING " loaded");
+	LOG(BRAND_NAME " driver " SPACECAL_VERSION_STRING " loaded");
 
 	memset(transforms, 0, vr::k_unMaxTrackedDeviceCount * sizeof(DeviceTransform));
 	memset(slamSync, 0, sizeof slamSync);
@@ -64,7 +64,7 @@ vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriver
 
 void ServerTrackedDeviceProvider::Cleanup()
 {
-	LOG("SpaceSync driver unloaded");
+	LOG(BRAND_NAME " driver unloaded");
 
 	TRACE("ServerTrackedDeviceProvider::Cleanup()");
 	server.Stop();
@@ -487,9 +487,13 @@ void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPo
  headsetIdentity.pending = false;
  qlhs::SetProfilePending(false);
 }
+static_assert(int(protocol::YieldReason::StandaloneQuestLHSync) == int(alignment::Yield::StandaloneQuestLHSync) &&
+	int(protocol::YieldReason::UpstreamSpaceSync) == int(alignment::Yield::UpstreamSpaceSync), "YieldReason mirrors alignment::Yield");
+
 void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
+ status.yieldReason = static_cast<protocol::YieldReason>(qlhs::CurrentYield());
  status.alignmentOwner = static_cast<protocol::AlignmentOwner>(qlhs::CurrentOwner());
  status.cameraInitReason = static_cast<int>(qlhs::Reason());
  status.cameraRestartRequired = qlhs::RestartRequired();
