@@ -54,6 +54,11 @@ static void ParseShared(CalibrationContext &ctx, picojson::object obj)
 	else
 		ctx.basestationManagement = true;
 
+	if (obj["allowSameSpaceCal"].is<bool>())
+		ctx.allowSameSpaceCalibration = obj["allowSameSpaceCal"].get<bool>();
+	else
+		ctx.allowSameSpaceCalibration = false;
+
 	if (obj["lockBaseStations"].is<bool>())
 		ctx.lockBaseStations = obj["lockBaseStations"].get<bool>();
 	else
@@ -68,7 +73,7 @@ static void ParseShared(CalibrationContext &ctx, picojson::object obj)
 		ctx.language = (int)obj["language"].get<double>();
 	else
 		ctx.language = 0;
-	if (ctx.language < 0 || ctx.language > 2)
+	if (ctx.language < 0 || ctx.language > 3)
 		ctx.language = 0;
 	loc::SetLanguage((loc::Lang)ctx.language);
 
@@ -89,6 +94,7 @@ static void WriteShared(const CalibrationContext &ctx, picojson::object &profile
 	double dynPowerMode = (double)ctx.dynamicPowerMode;
 	profile["dynPowerMode"].set<double>(dynPowerMode);
 	profile["bsManagement"].set<bool>(ctx.basestationManagement);
+	profile["allowSameSpaceCal"].set<bool>(ctx.allowSameSpaceCalibration);
 	profile["lockBaseStations"].set<bool>(ctx.lockBaseStations);
 	profile["disableVoice"].set<bool>(ctx.disableVoiceHelp);
 	double language = (double)ctx.language;
@@ -284,6 +290,11 @@ static void ParseHeadset(CalibrationContext &ctx, picojson::object obj)
 	ctx.chaperone.valid = false;
 	ctx.chaperone.autoApply = true;
 	ctx.chaperone.geometry.clear();
+
+	// Upstream SpaceSync saves an uncalibrated entry with validProfile=false (and no headset
+	// serial); without the flag it would pass for a calibration. Entries predating it are valid.
+	bool savedValidProfile = obj["validProfile"].is<bool>() ? obj["validProfile"].get<bool>() : true;
+
 	if (obj["chaperone"].is<picojson::object>())
 	{
 		auto chaperone = obj["chaperone"].get<picojson::object>();
@@ -311,12 +322,13 @@ static void ParseHeadset(CalibrationContext &ctx, picojson::object obj)
 		}
 	}
 
-	ctx.validProfile = true;
+	ctx.validProfile = savedValidProfile;
 }
 
 static picojson::object WriteHeadset(CalibrationContext &ctx)
 {
 	picojson::object profile;
+	profile["validProfile"].set<bool>(ctx.validProfile);
 	profile["target_tracking_system"].set<std::string>(ctx.targetTrackingSystem);
 	double method = (int)ctx.alignmentMethod;
  profile["alignmentMethod"].set<double>(method);
