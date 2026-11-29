@@ -19,6 +19,7 @@
 #include <sstream>
 #include <algorithm>
 #include <functional>
+#include <filesystem>
 
 #include <picojson.h>
 
@@ -877,6 +878,58 @@ static int WriteActivateMultipleDrivers()
     return 0;
 }
 
+// For the installer, which can only unregister the standalone QuestLHSync installer's standard
+// driver directory: 0 when SteamVR has that directory registered, 1 when it does not, negative
+// when the registration cannot be read (the installer then asks anyway). Leftover files of an
+// unregistered driver do not count.
+static int CheckStandaloneQuestLHSyncRegistered()
+{
+    const wchar_t* localAppData = _wgetenv(L"LOCALAPPDATA");
+    if (!localAppData || !*localAppData)
+        return -2;
+    std::filesystem::path base(localAppData);
+    std::filesystem::path standard = base / L"QuestLHSync" / L"questlhsync";
+
+    // Located the way OpenVR (and so vrpathreg) does: a nonempty VR_PATHREG_OVERRIDE is the file itself.
+    const wchar_t* overridePath = _wgetenv(L"VR_PATHREG_OVERRIDE");
+    std::filesystem::path registry = overridePath && *overridePath
+        ? std::filesystem::path(overridePath)
+        : base / L"openvr" / L"openvrpaths.vrpath";
+    std::ifstream in(registry, std::ios::binary);
+    if (!in)
+        return -3;
+    std::stringstream buf;
+    buf << in.rdbuf();
+    picojson::value root;
+    if (!picojson::parse(root, buf.str()).empty() || !root.is<picojson::object>())
+        return -4;
+    const auto& obj = root.get<picojson::object>();
+    auto it = obj.find("external_drivers");
+    if (it == obj.end() || it->second.is<picojson::null>())
+        return 1;
+    if (!it->second.is<picojson::array>())
+        return -4;
+
+    auto normalised = [](const std::filesystem::path& p) {
+        std::wstring s = p.lexically_normal().wstring();
+        while (s.size() > 3 && (s.back() == L'\\' || s.back() == L'/'))
+            s.pop_back();
+        std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) { return (wchar_t)towlower(c); });
+        return s;
+    };
+    const std::wstring wanted = normalised(standard);
+    for (const auto& entry : it->second.get<picojson::array>())
+    {
+        if (!entry.is<std::string>())
+            continue;
+        std::filesystem::path registered = std::filesystem::u8path(entry.get<std::string>());
+        std::error_code ec;
+        if (normalised(registered) == wanted || std::filesystem::equivalent(registered, standard, ec))
+            return 0;
+    }
+    return 1;
+}
+
 static auto HandleCommandLine(int argc, char** argv) -> void
 {
     if (argc < 2)
@@ -924,5 +977,9 @@ static auto HandleCommandLine(int argc, char** argv) -> void
     else if (arg == "-activatemultipledrivers")
     {
         exit(WriteActivateMultipleDrivers());
+    }
+    else if (arg == "-standaloneregistered")
+    {
+        exit(CheckStandaloneQuestLHSyncRegistered());
     }
 }

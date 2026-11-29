@@ -172,7 +172,16 @@ Section "Install" SecInstall
 	IfFileExists "$vrRuntimePath\bin\win64\vrpathreg.exe" 0 noruntime
 		; The standalone installer's standard PC driver directory. Unregister only:
 		; stations.json, relations.json, headsets, recordings and all other state survive.
+		; Ask only while SteamVR has it registered: files an earlier unregister left behind are harmless.
+		; If registration can't be read, fall back to asking whenever its files are present.
+		nsExec::ExecToStack '"$INSTDIR\SpaceSync.exe" -standaloneregistered'
+		Pop $0
+		Pop $1
+		DetailPrint "Standalone QuestLHSync registration check: $0"
+		StrCmp $0 "1" noquestlhsync
+		StrCmp $0 "0" askquestlhsync
 		IfFileExists "$LOCALAPPDATA\QuestLHSync\questlhsync\bin\win64\driver_questlhsync.dll" 0 noquestlhsync
+	askquestlhsync:
 		MessageBox MB_YESNO|MB_ICONQUESTION \
 			"Standalone QuestLHSync files were found.$\n$\nUnregister its PC driver so SpaceSync's built-in camera engine can run?$\n$\nAll QuestLHSync files and learned state will be kept. The headset module is still needed. If you choose No, the standalone driver takes priority while registered.$\n$\nFor a custom driver location, use vrpathreg removedriver with that location (see the SpaceSync README)." /SD IDNO IDNO noquestlhsync
 		nsExec::ExecToLog '"$vrRuntimePath\bin\win64\vrpathreg.exe" removedriver "$LOCALAPPDATA\QuestLHSync\questlhsync"'
