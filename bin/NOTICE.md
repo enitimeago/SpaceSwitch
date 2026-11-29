@@ -10,7 +10,7 @@ endorsed by SpaceSync's author.
 
 - Modified work: OpenVR-SpaceSync, Copyright (C) 2026 Shinyflvres
 - Modified by: enitimeago
-- First modified release: 2026-11-29
+- First modified release: 2026-11-30
 - License: AGPL-3.0-only, see LICENSE
 
 Changes from OpenVR-SpaceSync:
@@ -18,6 +18,11 @@ Changes from OpenVR-SpaceSync:
 - Rebrand to SpaceSwitch, so it never shares an identity with SpaceSync: exe, driver name, SteamVR
   app key, IPC pipe, registry keys, kernel object names, log/lock files and installer. All of them
   are in include/shared/Brand.h; tests/brand_check.py fails if an upstream one comes back.
+- Per-headset calibration profiles, so each headset keeps its own calibration and alignment method.
+- Merged QuestLHSync's PC camera engine into driver_spaceswitch, with driver-owned arbitration,
+  per-headset Automatic/Cameras/SpaceSync methods and a localised Camera dashboard. The installer
+  offers to unregister the standard standalone PC driver without deleting its files or learned state.
+  The headset module is still installed separately from QuestLHSync's releases; this build matches 1.28.
 - SpaceSync's calibration profiles and base station lock references are imported read-only until
   SpaceSwitch has saved its own.
 - The driver leaves every pose alone while SpaceSync's driver is loaded in SteamVR, and reports why
@@ -46,7 +51,7 @@ General Public License v3.0 (AGPL-3.0-only), and so is this one. Nothing about t
 
 OpenVR-SpaceOverride itself is based on OpenVR-SpaceCalibrator by pushrax (MIT, see LICENSE.MIT).
 
-## What I changed
+### What was changed
 
 Starting point was OpenVR-SpaceOverride commit `6604e42`. Since then:
 
@@ -62,10 +67,6 @@ Starting point was OpenVR-SpaceOverride commit `6604e42`. Since then:
   wizard, descriptions under every setting, and cancel/result handling for the calibration.
 - Rebrand to SpaceSync: exe, driver, IPC pipe, registry key (old OpenVR-SpaceOverride profiles are
   still picked up), installer (removes an old OpenVR-SpaceOverride install), build.bat, icon, README.
-- Merged QuestLHSync's PC camera engine into driver_spacesync, with driver-owned arbitration,
-  per-headset Automatic/Cameras/SpaceSync methods and a localised Camera dashboard. The installer
-  offers to unregister the standard standalone PC driver without deleting its files or learned state.
-  The headset module is still installed separately from QuestLHSync's releases; this build matches 1.28.
 
 Every source file I touched or added has a "Modified by" or "Added by" line under its SPDX header.
 The full history is in this repo's git log.
@@ -77,7 +78,7 @@ commit b0c251d6810a30ef6d47d71c51af66d62fbb55cd, is included under the MIT licen
 Its full copyright and license notice is included in resources/LICENSES (shipped as LICENSES).
 Credit also goes to NotZoeyDev (https://github.com/NotZoeyDev) for Steam Frame support and
 stearnsbq (https://github.com/stearnsbq) for Galaxy XR support and its headset module, as named
-in QuestLHSync's README. The combined SpaceSync build remains AGPL-3.0-only; QuestLHSync's
+in QuestLHSync's README. The combined SpaceSwitch build remains AGPL-3.0-only; QuestLHSync's
 code retains its MIT notice. The embedded patch is confined to QLHS_EMBEDDED branches in
 its driver_main.cpp; engine sources and the shared status header are unchanged.
 See README.md for methods, migration, driver_questlhsync settings (including the adapter's

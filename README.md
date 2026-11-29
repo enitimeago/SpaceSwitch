@@ -1,36 +1,51 @@
-<img width="1454" height="849" alt="Screenshot 2026-08-27 092708" src="https://github.com/user-attachments/assets/b02dc130-7f84-4ab7-bef0-c6c14b4dece0" />
-
-
 # SpaceSwitch
 
 > **SpaceSwitch is an unofficial fork of [SpaceSync](https://github.com/shinyflvre/OpenVR-SpaceSync) by Shinyflvres.**
 > Please don't report SpaceSwitch problems to SpaceSync. SpaceSync is itself a modified version of
 > [OpenVR-SpaceOverride](https://github.com/Nyabsi/OpenVR-SpaceOverride) by Nyabsi (Copyright (C) 2026 Nyabsi,
-> AGPL-3.0). What changed in each is listed in [NOTICE.md](NOTICE.md). The license stays AGPL-3.0, see [LICENSE](LICENSE).
+> AGPL-3.0). See [NOTICE.md](NOTICE.md) for further details. The license stays AGPL-3.0, see [LICENSE](LICENSE).
 
-SpaceSwitch is one SteamVR driver for switching between headsets that use different sync methods: each headset
-keeps its own profile, and SpaceSwitch uses QuestLHSync's cameras or SpaceSync's tracker calibration for whichever
-headset is connected. The method called "SpaceSync" below is SpaceSync's calibration, which SpaceSwitch includes.
+SpaceSwitch is an **experimental** SteamVR driver for switching between headsets that use different sync methods. Each
+headset keeps its own profile, with SpaceSync-style or QuestLHSync-style alignment supported for each profile.
+
+> [!WARNING]
+> **Alpha:** SpaceSwitch works on my setup (Quest Pro + Virtual Desktop + Tundra Tracker on the head / Steam Frame + Steam Link + QuestLHSync, four body trackers, two base stations). Other setups should theoretically work too, but I cannot reasonably test them all.
+>
+> **AI use disclaimer:** SpaceSwitch development is heavily AI-assisted.
+
+## Should I use this?
+
+**For most people, no.** I maintain SpaceSwitch for my own setup and sharing it with friends. If your current alignment
+setup already works well enough, I strongly recommend you stick with it.
+
+If you switch between headsets and use different alignment methods, you're welcome to try this fork. I have limited
+time for troubleshooting and PR review, so issues and pull requests may go unanswered.
+
+Specifically, if you use:
+
+- **Space Calibrator or SpaceOverride:** Consider trying [SpaceSync](https://github.com/shinyflvre/OpenVR-SpaceSync)
+  first to see if its alignment method is an improvement for you.
+- **SpaceSync:** SpaceSwitch will give you multi-device profiles, and support for QuestLHSync in one app instead of
+  needing both installed. If you are curious about QuestLHSync, please try it first to see if it's right for you.
+  QuestLHSync doesn't work well for all environments, and I likely don't have time to help debug whether an issue in
+  SpaceSwitch is related to QuestLHSync's methods or a bug in SpaceSwitch.
+- **QuestLHSync only:** I don't recommend SpaceSwitch unless the extra UI is somehow useful for you.
 
 ## Coming from SpaceSync
 
-SpaceSwitch replaces SpaceSync; they can't run side by side. The SpaceSwitch installer offers to uninstall SpaceSync
-for you, and won't install into SpaceSync's folder. SpaceSync's calibration is kept and SpaceSwitch imports it the first
-time it runs, so you don't have to recalibrate. Locked base station references are imported the same way.
-SpaceSwitch keeps them in `%LOCALAPPDATA%\SpaceSwitch\spaceswitch_lock.txt` instead of SteamVR's folder, so they no longer
-depend on how SteamVR was started. When importing, an earlier SpaceSwitch's file wins over SpaceSync's, the newest copy wins within each, and damaged copies are skipped. SpaceSwitch only ever reads SpaceSync's settings, so you can go back to SpaceSync at any time by
-uninstalling SpaceSwitch and reinstalling SpaceSync: it finds its settings as it left them.
+SpaceSwitch replaces SpaceSync; they can't run side by side. The SpaceSwitch installer offers to uninstall SpaceSync for
+you, and won't install into SpaceSync's folder.
+
+If you've already used SpaceSync, the calibration data (and Lock Base Station settings, if you've used it) is kept and
+is imported by SpaceSwitch on first run.
+
+SpaceSwitch does not modify SpaceSync's settings; you can go back to SpaceSync at any time by uninstalling SpaceSwitch
+and reinstalling SpaceSync.
 
 If SpaceSync's driver is loaded anyway (you kept it, or reinstalled it later), SpaceSwitch leaves all tracking alone
-for that SteamVR session and says so on every tab. Uninstall SpaceSync and restart SteamVR to fix it. While SpaceSync's
-overlay is running, SpaceSwitch also sends no automatic base station power commands (no waking on start, no standby on
-exit), so it can't switch off stations SpaceSync is still using; the same applies while SpaceSync's driver is loaded. The buttons in the Basestations tab still work.
-
-SpaceSync keeps your lighthouse gear (Vive/Tundra trackers, Index controllers, base stations) lined up with a SLAM headset (Galaxy XR, Quest, Pico, anything streamed through Virtual Desktop, Steam Link, ALVR and friends). This merged build includes QuestLHSync's PC camera engine inside `driver_spaceswitch.dll`, with its dashboard in the Camera tab. One PC app and one SteamVR driver provide camera alignment, head-tracker alignment and no-tracker calibration.
-
-It is a fork of Nyabsi's [OpenVR SpaceOverride](https://github.com/Nyabsi/OpenVR-SpaceOverride), which itself grew out of pushrax's [OpenVR SpaceCalibrator](https://github.com/pushrax/OpenVR-SpaceCalibrator). Big thanks to both.
-
-> Beta. It works well on my setup (Galaxy XR + Virtual Desktop, Vive Tracker 3.0 on the head, three body trackers, two Index controllers, four base stations). Other setups should work too, but I have not tested them all.
+for that SteamVR session and says so on every tab. While SpaceSync's overlay is running, SpaceSwitch also sends no
+automatic base station power commands (no waking on start, no standby on exit), so it can't switch off stations SpaceSync
+is still using; the same applies while SpaceSync's driver is loaded. The buttons in the Basestations tab still work.
 
 ## Three alignment methods
 
@@ -73,7 +88,7 @@ The Camera tab shows acquisition, stations, timing and recent logs, and offers P
 
 ### Camera settings
 
-Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, even though the PC driver is now named `spacesync`. Restart SteamVR after editing them.
+Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, even though the PC driver is now named `spaceswitch`. Restart SteamVR after editing them.
 
 | Key | Default | Meaning in this build |
 |---|---|---|
@@ -91,11 +106,13 @@ Changing the same headset's method works live. Distinct SteamVR headset identiti
 
 ## How it compares
 
+The rest of the original SpaceSync README follows with minor modifications.
+
 ### Space Calibrator
 
 Space Calibrator does a one time calibration between two tracking systems and pushes a fixed transform onto the devices that are not the headset. The two spaces slowly slide apart, so you need to recalibrate now and then. The continuous calibration forks (bd_, ArcticFox8515, hyblocker) fixed that by mounting a tracker on the headset and running the solver continuously with a rolling sample buffer in the background.
 
-SpaceSync's follow mode uses the same general idea, but handles it differently:
+SpaceSync's follow mode, which SpaceSwitch retains, uses the same general idea, but handles it differently:
 
 * The offset is measured in closed form every frame from the calibrated rigid mount. There is no rolling Kabsch solve and no need to move around so the solver gets enough variety.
 
@@ -107,11 +124,11 @@ SpaceSync's follow mode uses the same general idea, but handles it differently:
 
 * A relocalisation is corrected within about a second once your head movement is calm.
 
-I have not benchmarked it against hyblocker's fork, so I am not making any big claims. It is a smaller and more direct implementation that came out of chasing a very specific bug.
+At time of fork, SpaceSync was not benchmarked against hyblocker's fork, and neither has SpaceSwitch.
 
 ### SpaceOverride
 
-SpaceSync keeps SpaceOverride's tracker drives headset mode untouched and adds the follow mode on top. Beyond that, this is what changed internally:
+SpaceSwitch in SpaceSync mode keeps SpaceOverride's tracker drives headset mode untouched and adds the follow mode on top. Beyond that, this is what changed internally:
 
 * The driver only trusts `TrackingResult_Running_OK` poses from the head tracker. Before, a tracker that lost its base stations kept driving the headset with a frozen position and gyro only rotation. That broken data was also learned into the drift estimate.
 
@@ -121,21 +138,21 @@ SpaceSync keeps SpaceOverride's tracker drives headset mode untouched and adds t
 
 * The overlay sends one transform per device instead of disabling and enabling it again, which could previously let a single frame through without a transform.
 
-* The driver logs tracker state changes, drift jumps, and the learned latency offset to `spacesync_driver.log`, so there is an answer to "why did my view just move?"
+* The driver logs tracker state changes, drift jumps, and the learned latency offset to `spaceswitch_driver.log`, so there is an answer to "why did my view just move?"
 
 ## Requirements
 
 * A lighthouse setup
 
-* For continuous SpaceSync alignment, one rigid tracker on the headset (Vive Tracker 3.0 works great, Tundra is jittery on the head). Camera alignment instead needs a supported headset module; no-tracker calibration needs neither a mounted tracker nor cameras.
+* For continuous SpaceSync alignment, one rigid tracker on the headset. Camera alignment instead needs a supported headset module; no-tracker calibration needs neither a mounted tracker nor cameras.
 
 * A headset with its own positional tracking (SLAM)
 
-Compatibility inherited from SpaceOverride includes PICO Connect, Virtual Desktop, ALVR, Steam Link, DisplayPort SLAM headsets (Pimax, PSVR2, Reverb G2), and VIVE Hub. SpaceSync itself is tested with Virtual Desktop and a Galaxy XR. If you run something else, tell me how it went.
+SpaceSync mode compatibility inherited from SpaceOverride includes PICO Connect, Virtual Desktop, ALVR, Steam Link, DisplayPort SLAM headsets (Pimax, PSVR2, Reverb G2), and VIVE Hub.
 
 ## Calibration
 
-These steps are for SpaceSync with a mounted head tracker. For cameras, select Automatic or Cameras and use the Camera tab; look toward each base station to acquire alignment.
+These steps are for SpaceSync mode with a mounted head tracker. For cameras, select Automatic or Cameras and use the Camera tab; look toward each base station to acquire alignment.
 
 1. Mount the tracker on the headset. It has to stay in place. If it shifts, you need to recalibrate.
 
@@ -151,7 +168,7 @@ If the result feels off, choose a slower calibration speed in Settings and run i
 
 ## Troubleshooting
 
-**View rotated / black borders / hands not in front of me after a tracking hiccup.** Turn on Follow SLAM HMD. If you want to see what happened, look at `spacesync_driver.log` in the SteamVR folder, usually `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\`. Lines starting with `Head tracker:` show tracker state changes, `Drift (SLAM->tracker) changed` shows the relation between the two spaces jumping, and `latency offset` is the learned time offset.
+**View rotated / black borders / hands not in front of me after a tracking hiccup.** Turn on Follow SLAM HMD. If you want to see what happened, look at `spaceswitch_driver.log` in the SteamVR folder, usually `C:\Program Files (x86)\Steam\steamapps\common\SteamVR\`. Lines starting with `Head tracker:` show tracker state changes, `Drift (SLAM->tracker) changed` shows the relation between the two spaces jumping, and `latency offset` is the learned time offset.
 
 **Trackers sway when I turn my head fast (follow mode).** Hold still for a second and it should settle. The alignment is averaged over a few seconds of calm head movement, so a moment of standing still is all it needs.
 
@@ -183,7 +200,9 @@ The camera engine is linked statically into the driver; no QuestLHSync.exe, stan
 
 * [CreoleVR](https://github.com/CreoleVR) for QuestLHSync's camera alignment engine (MIT), [NotZoeyDev](https://github.com/NotZoeyDev) for its Steam Frame support, and [stearnsbq](https://github.com/stearnsbq) for Galaxy XR support and its headset module, as credited in QuestLHSync's README.
 
-* Nyabsi for OpenVR SpaceOverride, the base this fork stands on.
+* shinyflvre for OpenVR SpaceSync, which SpaceSwitch forked from.
+
+* Nyabsi for OpenVR SpaceOverride, the base SpaceSync stands on.
 
 * pushrax (tach) for OpenVR SpaceCalibrator, the calibration math and the driver hook idea.
 

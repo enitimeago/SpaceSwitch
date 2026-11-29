@@ -1,10 +1,9 @@
 # Updating the embedded QuestLHSync engine
 
 Current upstream: `https://github.com/CreoleVR/QuestLHSync`, release 1.28,
-commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`. Read
-[the merge design and handover](questlhsync-merge.md) before updating. Start from
-a clean tree on a maintenance branch; do not run upstream's installer or build
-script against a live SteamVR installation.
+commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`. Start from a clean tree
+on a maintenance branch; do not run upstream's installer or build script
+against a live SteamVR installation.
 
 1. Fetch and inspect the desired release, including protocol, settings, state
    migration, dependencies and headset-module compatibility. Replace `<release>`
@@ -37,6 +36,5 @@ script against a live SteamVR installation.
    test takes `out/build/x64-release/test-fixtures/driver_questlhsync.dll`). Inspect
    the compiled installer's file list. Engine/replay/network tests must use a
    scratch copy of `%LOCALAPPDATA%\QuestLHSync`, never live learned state.
-   Repeat the merge guide's SteamVR ownership, conflict, hand-off, command and
-   headset-switching checks with the matching headset module. Record what was
-   verified and what still needs hardware testing in the handover log.
+   Repeat the SteamVR ownership, conflict, hand-off, command and
+   headset-switching checks with the matching headset module.
