@@ -135,6 +135,7 @@ namespace loc
 			{ "Click the circle to calibrate", "円をクリックしてキャリブレーション", "点击圆圈开始校准", "원을 클릭하여 보정" },
 			{ "SpaceSwitch driver not loaded", "SpaceSwitch ドライバー未読み込み", "SpaceSwitch 驱动未加载", "SpaceSwitch 드라이버가 로드되지 않음" },
 			{ "Restart SteamVR and enable the SpaceSwitch add-on", "SteamVR を再起動し、SpaceSwitch アドオンを有効にしてください", "请重启 SteamVR 并启用 SpaceSwitch 插件", "SteamVR을 재시작하고 SpaceSwitch 플러그인을 활성화하세요" },
+			{ "SpaceSync is aligning this headset", "SpaceSync がこのヘッドセットの位置合わせをしています", "SpaceSync 正在对齐这台头显", "SpaceSync가 이 헤드셋을 정렬하고 있음" },
 			{ "SpaceSync is also installed", "SpaceSync もインストールされています", "同时安装了 SpaceSync", "SpaceSync도 설치되어 있음" },
 			{ "Uninstall SpaceSync, then restart SteamVR", "SpaceSync をアンインストールしてから SteamVR を再起動してください", "请卸载 SpaceSync，然后重启 SteamVR", "SpaceSync를 제거한 뒤 SteamVR을 재시작하세요" },
 			{ "SpaceSync is also installed and its driver is running, so SpaceSwitch is leaving all tracking alone. Close SteamVR, uninstall SpaceSync from Windows Settings (your calibration is kept), then restart SteamVR.",

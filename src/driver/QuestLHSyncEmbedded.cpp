@@ -21,6 +21,7 @@ std::atomic<alignment::Method> method{alignment::Method::Automatic};
 std::atomic<bool> restartRequired{false};
 std::atomic<bool> profilePending{false};
 std::atomic<bool> upstreamLoaded{false};
+std::atomic<bool> upstreamLogged{false};
 InitReason InspectDisk() {
   PWSTR local = nullptr;
   if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return InitReason::Unreadable;
@@ -64,7 +65,8 @@ alignment::Yield CurrentYield() {
   // Checked first and latched, so a fence stopped for upstream never reads as standalone QuestLHSync.
   if (upstreamLoaded.load(std::memory_order_acquire) || GetModuleHandleW(UPSTREAM_DRIVER_DLL_W)) {
     externalFence.Stop([] { EngineStopEffects(); });
-    if (!upstreamLoaded.exchange(true))
+    upstreamLoaded.store(true, std::memory_order_release);
+    if (!upstreamLogged.exchange(true))
       LOG("Upstream SpaceSync driver loaded: " BRAND_NAME " leaves every pose alone this session; uninstall SpaceSync and restart SteamVR");
     return alignment::Yield::UpstreamSpaceSync;
   }
@@ -89,7 +91,10 @@ void Init(vr::IVRDriverContext* ctx) {
   switch (reason.load()) {
     case InitReason::Disabled: LOG("QuestLHSync embedded: not initialised: driver_questlhsync.enable=false"); return;
     case InitReason::Installed: LOG("QuestLHSync embedded: not initialised: standalone installed; unregister it to use built-in cameras"); return;
-    case InitReason::Loaded: LOG("QuestLHSync embedded: not initialised: standalone DLL loaded"); return;
+    case InitReason::Loaded:
+      LOG("QuestLHSync embedded: not initialised: %s", CurrentYield() == alignment::Yield::UpstreamSpaceSync
+        ? "upstream SpaceSync's driver is loaded" : "standalone DLL loaded");
+      return;
     case InitReason::Unreadable: LOG("QuestLHSync embedded: not initialised: driver registration could not be inspected"); return;
     default: break;
   }

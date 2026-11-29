@@ -88,6 +88,9 @@ def consistency_problems():
     expect("installer driver DLL", find(nsi, r'File "\$\{DRIVER_DIR\}\\bin\\win64\\(driver_\w+\.dll)"'), dll)
     expect("installer UPSTREAM_APP_NAME registry key", "Software\\" + (find(nsi, r'!define UPSTREAM_APP_NAME "([^"]+)"') or ""), b["UPSTREAM_SETTINGS_KEY"])
 
+    # Attribution must name the upstream projects, which a blanket rename would turn into SpaceSwitch.
+    expect("UI credit line attributes SpaceSync", "a fork of SpaceSync by Shinyflvres" in read("src/overlay/UserInterface.cpp"), True)
+
     bat = read("build.bat")
     for name in (exe, dll, b["BRAND_NAME"] + "_Installer.exe"):
         expect(f"build.bat mentions {name}", name in bat, True)

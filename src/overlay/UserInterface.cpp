@@ -27,7 +27,7 @@ using namespace ui;
 float UserInterface::sLangZoneMinX = 0.0f;
 float UserInterface::sLangZoneMaxX = 0.0f;
 
-static const char* kCreditLine = "SpaceSwitch by enitimeago, a fork of SpaceSwitch by Shinyflvres and OpenVR-SpaceOverride by Nyabsi (AGPL-3.0). Thanks to tach/pushrax for SpaceCalibrator.";
+static const char* kCreditLine = "SpaceSwitch by enitimeago, a fork of SpaceSync by Shinyflvres and OpenVR-SpaceOverride by Nyabsi (AGPL-3.0). Thanks to tach/pushrax for SpaceCalibrator.";
 
 namespace
 {
@@ -582,7 +582,8 @@ void UserInterface::RenderCalibration(const Status& status)
 	y += px(19.0f + 6.0f);
 	DrawTextCentered(dl, F.regular, 12.5f, ImVec2(c.x, y + px(6.25f)), P.textMuted,
 		!vrReady ? "Start SteamVR to calibrate"
-		: standingBy ? (CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::Nobody ? "Waiting for the headset module." : "QuestLHSync is aligning this headset")
+		: standingBy ? (CalCtx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync ? "SpaceSync is aligning this headset"
+			: CalCtx.driverStatus.alignmentOwner == protocol::AlignmentOwner::Nobody ? "Waiting for the headset module." : "QuestLHSync is aligning this headset")
 		: otherHeadsetOnly ? "Click to calibrate this headset"
 		: (calibrated ? "Click to calibrate again" : "Click to start"));
 	y += px(12.5f + 20.0f);
