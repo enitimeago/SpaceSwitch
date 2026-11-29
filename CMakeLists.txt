@@ -169,6 +169,10 @@ add_executable(qlhs_dll_watch_test tests/StandaloneDllWatchTest.cpp)
 target_include_directories(qlhs_dll_watch_test PRIVATE include/driver include/shared)
 add_dependencies(qlhs_dll_watch_test qlhs_standalone_fixture qlhs_upstream_fixture)
 
+add_executable(qlhs_lockfile_test tests/LockFileLocationTest.cpp)
+target_include_directories(qlhs_lockfile_test PRIVATE include/driver include/shared)
+target_compile_features(qlhs_lockfile_test PRIVATE cxx_std_20)
+
 add_executable(qlhs_policy_test tests/AlignmentPolicyTest.cpp)
 target_include_directories(qlhs_policy_test PRIVATE include/driver include/shared)
 

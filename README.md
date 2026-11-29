@@ -16,7 +16,9 @@ headset is connected. The method called "SpaceSync" below is SpaceSync's calibra
 
 SpaceSwitch replaces SpaceSync; they can't run side by side. The SpaceSwitch installer offers to uninstall SpaceSync
 for you, and won't install into SpaceSync's folder. SpaceSync's calibration is kept and SpaceSwitch imports it the first
-time it runs, so you don't have to recalibrate. Locked base station references are imported the same way. SpaceSwitch only ever reads SpaceSync's settings, so you can go back to SpaceSync at any time by
+time it runs, so you don't have to recalibrate. Locked base station references are imported the same way.
+SpaceSwitch keeps them in `%LOCALAPPDATA%\SpaceSwitch\spaceswitch_lock.txt` instead of SteamVR's folder, so they no longer
+depend on how SteamVR was started. When importing, an earlier SpaceSwitch's file wins over SpaceSync's, the newest copy wins within each, and damaged copies are skipped. SpaceSwitch only ever reads SpaceSync's settings, so you can go back to SpaceSync at any time by
 uninstalling SpaceSwitch and reinstalling SpaceSync: it finds its settings as it left them.
 
 If SpaceSync's driver is loaded anyway (you kept it, or reinstalled it later), SpaceSwitch leaves all tracking alone

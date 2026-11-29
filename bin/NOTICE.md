@@ -23,6 +23,8 @@ Changes from OpenVR-SpaceSync:
 - The driver leaves every pose alone while SpaceSync's driver is loaded in SteamVR, and reports why
   (alignment::Yield) so the UI says so. The installer offers to uninstall SpaceSync, keeping its
   calibration and its uninstaller if that fails, and never installs into SpaceSync's folder.
+- Base station lock references live in %LOCALAPPDATA%\SpaceSwitch rather than a path relative to
+  SteamVR's working directory, which differed between launch methods.
 - No automatic base station power commands while SpaceSync's driver is loaded or its overlay runs,
   checked whenever such a command would be sent.
 - SteamVR app registration: an entry is SpaceSwitch's only if it is this install's manifest or declares

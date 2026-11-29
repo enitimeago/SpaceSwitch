@@ -25,7 +25,8 @@
 // Prefix of the overlay's named mutex and events.
 #define BRAND_OBJECT_PREFIX "SpaceSwitch"
 
-// Driver files, relative to vrserver's working directory.
+// Driver files. The logs are relative to vrserver's working directory; the lock file lives in
+// %LOCALAPPDATA%\<BRAND_APPDATA_DIR> (see include/driver/LockFileLocation.h).
 #define BRAND_DRIVER_LOG "spaceswitch_driver.log"
 #define BRAND_LOCK_FILE "spaceswitch_lock.txt"
 #define BRAND_UNIVERSE_LOG "spaceswitch_universe.log"

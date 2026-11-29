@@ -5,6 +5,7 @@
 
 #include "PoseMath.h"
 #include "Brand.h"
+#include "LockFileLocation.h"
 
 #include <openvr_driver.h>
 
@@ -78,9 +79,11 @@ namespace universe
 	public:
 		std::function<void(uint32_t, int32_t&, std::string&, std::string&)> properties;
 		std::function<void(const std::string&)> log;
-		std::string path = BRAND_LOCK_FILE;
-		// Read when path does not exist yet; never written. Empty disables the import.
-		std::string upstreamPath = UPSTREAM_LOCK_FILE;
+		// Resolved on first use (resolvePath), never while the driver DLL loads: this object is a member of a
+		// global, constructed under the loader lock, where lockfile::Path()'s known-folder lookup can deadlock.
+		std::filesystem::path path;
+		// While path does not exist yet, the best old lock file (lockfile::OldFiles) is imported. Old files are never written.
+		bool importOldFiles = true;
 
         // Ownership gate is separate from the user's enabled preference.
         void SetEnabled(bool on) {
@@ -418,54 +421,47 @@ namespace universe
 			if (loaded)
 				return;
 			loaded = true;
-			// Only when our file does not exist at all (not when it can't be opened for another reason) are
-			// SpaceSync's references imported, once: they are saved to our file right away, and SpaceSync's
-			// file is never written.
-			std::string expected = BRAND_NAME "Lock";
-			bool importing = false;
-			errno = 0;
-			FILE* f = std::fopen(path.c_str(), "r");
-			if (!f && errno == ENOENT && !upstreamPath.empty())
+			resolvePath();
+			std::vector<lockfile::Record> records;
+			auto loadedFrom = lockfile::Load(path, [this] {
+				return importOldFiles ? lockfile::OldFiles() : std::vector<lockfile::Import>{};
+			}, records);
+			if (loadedFrom.own == lockfile::ReadResult::Damaged)
+				say("Lock Base Stations: " + lockfile::Display(path) + " is damaged; keeping the stations read before the damage");
+			for (const auto& s : loadedFrom.skipped)
+				say("Lock Base Stations: not importing " + lockfile::Display(s.path) + " (damaged or unreadable)");
+			if (loadedFrom.imported)
+				say(std::string("Lock Base Stations: imported ") + (loadedFrom.chosen.own ? "an earlier SpaceSwitch's" : "SpaceSync's")
+					+ " base station references from " + lockfile::Display(loadedFrom.chosen.path)
+					+ (loadedFrom.saved ? "" : " (could not save them to " + lockfile::Display(path) + "; will import again next time)"));
+			for (const auto& r : records)
 			{
-				f = std::fopen(upstreamPath.c_str(), "r");
-				expected = UPSTREAM_LOCK_HEADER;
-				importing = f != nullptr;
-				if (importing)
-					say("Lock Base Stations: importing SpaceSync's base station references");
+				Frame fr;
+				fr.q.w = r.v[0]; fr.q.x = r.v[1]; fr.q.y = r.v[2]; fr.q.z = r.v[3];
+				fr.t.v[0] = r.v[4]; fr.t.v[1] = r.v[5]; fr.t.v[2] = r.v[6];
+				fr.q = quaternionNormalize(fr.q);
+				refs[r.serial] = fr;
 			}
-			if (!f)
-				return;
-			char serial[128];
-			Frame fr;
-			char header[64];
-			int version = 0;
-			if (std::fscanf(f, "%63s %d", header, &version) == 2 && std::string(header) == expected && version == 1)
-			{
-				while (std::fscanf(f, "%127s %lf %lf %lf %lf %lf %lf %lf", serial, &fr.q.w, &fr.q.x, &fr.q.y, &fr.q.z, &fr.t.v[0], &fr.t.v[1], &fr.t.v[2]) == 8)
-				{
-					fr.q = quaternionNormalize(fr.q);
-					refs[serial] = fr;
-				}
-			}
-			std::fclose(f);
-			if (importing && !refs.empty())
-				save();
 			char buf[160];
 			std::snprintf(buf, sizeof buf, "Lock Base Stations: loaded reference for %u base stations", (uint32_t)refs.size());
 			say(buf);
 		}
 
+		void resolvePath()
+		{
+			if (path.empty())
+				path = lockfile::Path();
+		}
+
 		void save()
 		{
 			dirty = false;
-			FILE* f = std::fopen(path.c_str(), "w");
-			if (!f)
-				return;
-			std::fprintf(f, BRAND_NAME "Lock 1\n");
+			resolvePath();
+			std::vector<lockfile::Record> records;
 			for (const auto& kv : refs)
-				std::fprintf(f, "%s %.9f %.9f %.9f %.9f %.9f %.9f %.9f\n", kv.first.c_str(), kv.second.q.w, kv.second.q.x, kv.second.q.y, kv.second.q.z,
-					kv.second.t.v[0], kv.second.t.v[1], kv.second.t.v[2]);
-			std::fclose(f);
+				records.push_back({ kv.first, { kv.second.q.w, kv.second.q.x, kv.second.q.y, kv.second.q.z,
+					kv.second.t.v[0], kv.second.t.v[1], kv.second.t.v[2] } });
+			lockfile::Write(path, records);
 		}
 	};
 }
