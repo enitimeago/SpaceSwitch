@@ -1,0 +1,30 @@
+"""SpaceSwitch: experimental Bazel build, alongside the upstream CMake build.
+
+CMakeLists.txt stays the source of truth and is kept as upstream has it; these
+BUILD files mirror it. Currently covered: MinHook, OpenVR headers, the
+QuestLHSync engine + tools, the qlhs_* tests, the driver and the overlay.
+"""
+
+module(name = "spaceswitch")
+
+bazel_dep(name = "rules_cc", version = "0.2.17")
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "rules_foreign_cc", version = "0.17.0")
+
+# Submodules with no Bazel build of their own get one from bazel/.
+new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+
+new_local_repository(
+    name = "sdl3",
+    build_file = "//bazel:sdl.BUILD.bazel",
+    path = "3rdparty/SDL",
+)
+
+# Installed SDKs (not hermetic; see bazel/local_sdks.bzl).
+vulkan_sdk = use_repo_rule("//bazel:local_sdks.bzl", "vulkan_sdk")
+
+vulkan_sdk(name = "vulkan_sdk")
+
+windows_sdk = use_repo_rule("//bazel:local_sdks.bzl", "windows_sdk")
+
+windows_sdk(name = "windows_sdk")

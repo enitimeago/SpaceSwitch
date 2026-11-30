@@ -1,0 +1,11 @@
+# Match CMakeLists.txt: static MSVC runtime (/MT). The C++ standard is set per
+# package (see CXX20 in //:BUILD.bazel); 3rdparty keeps the toolchain's C++17.
+build --features=static_link_msvcrt
+build -c opt
+
+test --test_output=errors
+
+# Machine-specific settings (e.g. which Visual Studio to use) go in user.bazelrc,
+# which is gitignored. Example:
+#   common --repo_env=BAZEL_VC="C:/Program Files/Microsoft Visual Studio/2022/Community/VC"
+try-import %workspace%/user.bazelrc

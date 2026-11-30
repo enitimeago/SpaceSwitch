@@ -1,0 +1,132 @@
+# Bazel mirror of 3rdparty/CMakeLists.txt and the QuestLHSync part of the top-level
+# CMakeLists.txt. Keep in step with those files when merging upstream.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# OpenVR::Driver (header only).
+cc_library(
+    name = "openvr_driver",
+    hdrs = glob(["OpenVR/headers/*.h"]),
+    includes = ["OpenVR/headers"],
+)
+
+# OpenVR::API: import library plus the client DLL, which must ship next to the exe.
+cc_import(
+    name = "openvr_api_import",
+    interface_library = "OpenVR/lib/win64/openvr_api.lib",
+    shared_library = "OpenVR/bin/win64/openvr_api.dll",
+)
+
+cc_library(
+    name = "openvr_api",
+    hdrs = glob(["OpenVR/headers/*.h"]),
+    includes = ["OpenVR/headers"],
+    deps = [":openvr_api_import"],
+)
+
+# ImGui with the SDL3 + Vulkan backends. CMake's ImGui target also compiles
+# src/overlay/ImGui/imgui_impl_openvr.cpp; here that is //:imgui_impl_openvr.
+cc_library(
+    name = "imgui",
+    srcs = [
+        "ImGui/backends/imgui_impl_sdl3.cpp",
+        "ImGui/backends/imgui_impl_vulkan.cpp",
+        "ImGui/imgui.cpp",
+        "ImGui/imgui_draw.cpp",
+        "ImGui/imgui_tables.cpp",
+        "ImGui/imgui_widgets.cpp",
+    ],
+    hdrs = glob(["ImGui/*.h"]) + [
+        "ImGui/backends/imgui_impl_sdl3.h",
+        "ImGui/backends/imgui_impl_vulkan.h",
+    ],
+    includes = ["ImGui"],
+    deps = [
+        ":openvr_api",
+        "@sdl3//:SDL3",
+        "@vulkan_sdk//:vulkan",
+    ],
+)
+
+cc_library(
+    name = "eigen",
+    hdrs = glob(
+        ["Eigen/**"],
+        exclude = ["Eigen/CMakeLists.txt"],
+    ),
+    includes = ["Eigen"],
+)
+
+cc_library(
+    name = "picojson",
+    hdrs = ["PicoJSON/picojson.h"],
+    includes = ["PicoJSON"],
+)
+
+cc_library(
+    name = "minhook",
+    srcs = glob([
+        "MinHook/src/**/*.c",
+        "MinHook/src/**/*.h",
+    ]),
+    hdrs = ["MinHook/include/MinHook.h"],
+    includes = ["MinHook/include"],
+)
+
+# "${QLHS_ROOT}/src/driver" as an include directory, plus the status header that
+# include/overlay/CameraStatus.h reaches by relative path.
+cc_library(
+    name = "questlhsync_headers",
+    hdrs = glob([
+        "QuestLHSync/src/driver/*.h",
+        "QuestLHSync/src/common/*.h",
+    ]),
+    includes = ["QuestLHSync/src/driver"],
+)
+
+cc_library(
+    name = "questlhsync_engine",
+    srcs = [
+        "QuestLHSync/src/driver/driver_main.cpp",
+        "QuestLHSync/src/driver/gravity.cpp",
+        "QuestLHSync/src/driver/net.cpp",
+        "QuestLHSync/src/driver/relations.cpp",
+        "QuestLHSync/src/driver/sync.cpp",
+    ],
+    copts = ["/std:c++17"],
+    defines = [
+        "NOMINMAX",
+        "WIN32_LEAN_AND_MEAN",
+        "_CRT_SECURE_NO_WARNINGS",
+    ],
+    linkopts = [
+        "ws2_32.lib",
+        "iphlpapi.lib",
+        "shell32.lib",
+        "ole32.lib",
+        "setupapi.lib",
+        "hid.lib",
+    ],
+    local_defines = ["QLHS_EMBEDDED"],
+    deps = [
+        ":minhook",
+        ":openvr_driver",
+        ":questlhsync_headers",
+        "//:driver_headers",
+    ],
+)
+
+[
+    cc_binary(
+        name = "qlhs_" + tool,
+        srcs = ["QuestLHSync/src/tools/%s.cpp" % tool],
+        copts = ["/std:c++17"] + (["/utf-8"] if tool == "nettest" else []),
+        deps = [":questlhsync_engine"],
+    )
+    for tool in [
+        "replay",
+        "nettest",
+    ]
+]

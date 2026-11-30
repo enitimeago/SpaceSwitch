@@ -49,3 +49,7 @@ bin/NOTICE.md
 
 # macOS
 .DS_Store
+
+# Bazel
+bazel-*
+user.bazelrc

@@ -1,0 +1,258 @@
+# Bazel mirror of the top-level CMakeLists.txt (partial; see MODULE.bazel).
+# Target names follow CMake's so the two stay easy to compare.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+
+package(
+    default_visibility = ["//visibility:public"],
+    # CMAKE_CXX_STANDARD 20: drop the toolchain's /std:c++17 and pass CXX20 instead.
+    features = ["-default_cpp_std"],
+)
+
+CXX20 = ["/std:c++20"]
+
+cc_library(
+    name = "shared_headers",
+    hdrs = glob(["include/shared/*.h"]),
+    includes = ["include/shared"],
+)
+
+cc_library(
+    name = "driver_headers",
+    hdrs = glob(["include/driver/*.h"]),
+    includes = ["include/driver"],
+    deps = [":shared_headers"],
+)
+
+cc_library(
+    name = "overlay_headers",
+    hdrs = glob(["include/overlay/*.h"]),
+    includes = ["include/overlay"],
+    deps = [":shared_headers"],
+)
+
+# --- Overlay app (CMake: SpaceSync, OUTPUT_NAME SpaceSwitch) ---
+
+# Part of CMake's ImGui target; lives here because its sources are in this package.
+cc_library(
+    name = "imgui_impl_openvr",
+    srcs = ["src/overlay/ImGui/imgui_impl_openvr.cpp"],
+    hdrs = ["src/overlay/ImGui/imgui_impl_openvr.h"],
+    copts = CXX20,
+    includes = ["src/overlay/ImGui"],
+    deps = [
+        "//3rdparty:imgui",
+        "//3rdparty:openvr_api",
+    ],
+)
+
+# resources/winicon.rc -> .res, linked into the exe for its icon.
+genrule(
+    name = "winicon_res",
+    srcs = [
+        "resources/winicon.rc",
+        "resources/favicon.ico",
+    ],
+    outs = ["winicon.res"],
+    cmd_bat = "$(execpath @windows_sdk//:rc) /nologo /i resources /fo $@ $(execpath resources/winicon.rc)",
+    tools = ["@windows_sdk//:rc"],
+)
+
+cc_binary(
+    name = "SpaceSwitch",
+    srcs = [
+        "src/overlay/Calibration.cpp",
+        "src/overlay/Configuration.cpp",
+        "src/overlay/EmbeddedFiles.cpp",
+        "src/overlay/IPCClient.cpp",
+        "src/overlay/ImGuiWindow.cpp",
+        "src/overlay/Lighthouse.cpp",
+        "src/overlay/Localization.cpp",
+        "src/overlay/Main.cpp",
+        "src/overlay/Sound.cpp",
+        "src/overlay/Theme.cpp",
+        "src/overlay/TrackingPreview.cpp",
+        "src/overlay/UserInterface.cpp",
+        "src/overlay/VulkanRenderer.cpp",
+    ],
+    additional_linker_inputs = [":winicon_res"],
+    copts = CXX20 + [
+        "/bigobj",
+        "/utf-8",
+        # rules_cc's MSVC toolchain defines NOMINMAX; CMake does not, and the
+        # overlay uses the min/max macros from <windows.h>.
+        "/UNOMINMAX",
+    ],
+    linkopts = [
+        "$(execpath :winicon_res)",
+        "/SUBSYSTEM:WINDOWS",
+        "/ENTRY:mainCRTStartup",
+        # Win32 libraries must come before windowsapp.lib, which also exports most
+        # of them through api-ms-win-* API sets; the first match wins. (Under CMake,
+        # SDL's system libraries happen to come first.)
+        "kernel32.lib",
+        "user32.lib",
+        "gdi32.lib",
+        "shell32.lib",
+        "ole32.lib",
+        "oleaut32.lib",
+        "uuid.lib",
+        "advapi32.lib",
+        "cfgmgr32.lib",
+        "imm32.lib",
+        "setupapi.lib",
+        "version.lib",
+        "winmm.lib",
+        "windowsapp.lib",
+    ],
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ] + select({
+        ":vulkan_validation": ["ENABLE_VULKAN_VALIDATION"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":imgui_impl_openvr",
+        ":overlay_headers",
+        "//3rdparty:eigen",
+        "//3rdparty:imgui",
+        "//3rdparty:openvr_api",
+        "//3rdparty:picojson",
+        "//3rdparty:questlhsync_headers",
+    ],
+)
+
+# CMake's ENABLE_VULKAN_VALIDATION option: bazel build --define=vulkan_validation=1
+config_setting(
+    name = "vulkan_validation",
+    define_values = {"vulkan_validation": "1"},
+)
+
+# --- SteamVR driver (CMake: driver_spacesync, OUTPUT_NAME driver_spaceswitch) ---
+
+cc_binary(
+    name = "driver_spaceswitch.dll",
+    srcs = [
+        "src/driver/Hooking.cpp",
+        "src/driver/IPCServer.cpp",
+        "src/driver/InterfaceHookInjector.cpp",
+        "src/driver/KalmanFilter.cpp",
+        "src/driver/Logging.cpp",
+        "src/driver/Main.cpp",
+        "src/driver/QuestLHSyncEmbedded.cpp",
+        "src/driver/ServerTrackedDeviceProvider.cpp",
+    ],
+    copts = CXX20,
+    linkshared = True,
+    deps = [
+        ":driver_headers",
+        "//3rdparty:minhook",
+        "//3rdparty:openvr_driver",
+        "//3rdparty:questlhsync_engine",
+        "//3rdparty:questlhsync_headers",
+    ],
+)
+
+# --- Tests (CMake builds these as plain executables; here they are cc_tests) ---
+
+cc_test(
+    name = "qlhs_ownership_test",
+    copts = CXX20,
+    srcs = ["tests/AlignmentOwnershipTest.cpp"],
+    deps = [
+        ":driver_headers",
+        "//3rdparty:openvr_driver",
+    ],
+)
+
+cc_test(
+    name = "qlhs_installation_test",
+    copts = CXX20,
+    srcs = ["tests/QuestLHSyncInstallationTest.cpp"],
+    deps = [
+        ":driver_headers",
+        "//3rdparty:openvr_driver",
+        "//3rdparty:questlhsync_headers",
+    ],
+)
+
+cc_test(
+    name = "qlhs_lifetime_test",
+    copts = CXX20,
+    srcs = [
+        "src/driver/Logging.cpp",
+        "tests/HookLifetimeTest.cpp",
+    ],
+    deps = [
+        ":driver_headers",
+        "//3rdparty:minhook",
+    ],
+)
+
+cc_test(
+    name = "qlhs_load_fence_test",
+    copts = CXX20,
+    srcs = ["tests/ExternalLoadFenceTest.cpp"],
+    deps = [":driver_headers"],
+)
+
+cc_test(
+    name = "qlhs_lockfile_test",
+    copts = CXX20,
+    srcs = ["tests/LockFileLocationTest.cpp"],
+    # SHGetKnownFolderPath / CoTaskMemFree; CMake links these by default on Windows.
+    linkopts = [
+        "shell32.lib",
+        "ole32.lib",
+    ],
+    deps = [":driver_headers"],
+)
+
+cc_test(
+    name = "qlhs_policy_test",
+    copts = CXX20,
+    srcs = ["tests/AlignmentPolicyTest.cpp"],
+    deps = [":driver_headers"],
+)
+
+cc_test(
+    name = "qlhs_camera_status_test",
+    copts = CXX20,
+    srcs = ["tests/CameraStatusTest.cpp"],
+    deps = [
+        ":overlay_headers",
+        "//3rdparty:questlhsync_headers",
+    ],
+)
+
+# Fixture DLLs for qlhs_dll_watch_test: the same source, named like QuestLHSync's
+# standalone driver and like upstream SpaceSync's driver.
+[
+    cc_binary(
+        name = dll,
+        copts = CXX20,
+        srcs = ["tests/StandaloneDllFixture.cpp"],
+        linkshared = True,
+        testonly = True,
+    )
+    for dll in [
+        "driver_questlhsync.dll",
+        "driver_spacesync.dll",
+    ]
+]
+
+cc_test(
+    name = "qlhs_dll_watch_test",
+    copts = CXX20,
+    srcs = ["tests/StandaloneDllWatchTest.cpp"],
+    args = [
+        "$(rootpath :driver_questlhsync.dll)",
+        "$(rootpath :driver_spacesync.dll)",
+    ],
+    data = [
+        ":driver_questlhsync.dll",
+        ":driver_spacesync.dll",
+    ],
+    deps = [":driver_headers"],
+)

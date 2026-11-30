@@ -1,0 +1,59 @@
+# BUILD file for the 3rdparty/SDL submodule (see MODULE.bazel). SDL is built with
+# its own CMake, with the settings 3rdparty/CMakeLists.txt uses.
+
+load("@rules_foreign_cc//foreign_cc:defs.bzl", "cmake")
+
+filegroup(
+    name = "srcs",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            ".git*",
+            "android-project/**",
+            "Xcode/**",
+            "VisualC*/**",
+            "test/**",
+            "examples/**",
+        ],
+    ),
+)
+
+cmake(
+    name = "SDL3",
+    cache_entries = {
+        "SDL_STATIC": "ON",
+        "SDL_SHARED": "OFF",
+        "SDL_TEST_LIBRARY": "OFF",
+        "SDL_TESTS": "OFF",
+        "SDL_EXAMPLES": "OFF",
+        # GameInput.dll is not present on every Windows install; load it at runtime.
+        "HAVE_GAMEINPUT_LIB": "0",
+        # Answer SDL's "_alloca in malloc.h" check up front (always true for MSVC).
+        # Otherwise it writes test_malloc_alloca.c into its source directory, which
+        # Bazel sees as an external change and re-fetches + rebuilds SDL every time.
+        "_ALLOCA_IN_MALLOC_H": "1",
+        # Match the rest of the build (/MT).
+        "CMAKE_POLICY_DEFAULT_CMP0091": "NEW",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded",
+        "CMAKE_BUILD_TYPE": "Release",
+    },
+    generate_args = ["-GNinja"],
+    lib_source = ":srcs",
+    linkopts = [
+        "advapi32.lib",
+        "cfgmgr32.lib",
+        "gdi32.lib",
+        "imm32.lib",
+        "kernel32.lib",
+        "ole32.lib",
+        "oleaut32.lib",
+        "setupapi.lib",
+        "shell32.lib",
+        "user32.lib",
+        "uuid.lib",
+        "version.lib",
+        "winmm.lib",
+    ],
+    out_static_libs = ["SDL3-static.lib"],
+    visibility = ["//visibility:public"],
+)
