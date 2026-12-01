@@ -59,10 +59,21 @@ bool IPCClient::TryConnect()
 	try
 	{
 		ConnectInternal(100);
+		mismatch = Mismatch::None;
+		mismatchMessage.clear();
 		return true;
+	}
+	catch (const MismatchError& e)
+	{
+		mismatch = e.kind;
+		mismatchMessage = e.what();
+		Disconnect();
+		return false;
 	}
 	catch (const std::runtime_error&)
 	{
+		mismatch = Mismatch::None;
+		mismatchMessage.clear();
 		Disconnect();
 		return false;
 	}
@@ -135,9 +146,8 @@ protocol::Response IPCClient::Receive()
 
 void IPCClient::ConnectInternal(DWORD waitMs)
 {
-	LPCTSTR pipeName = TEXT(SPACESYNC_PIPE_NAME);
-	WaitNamedPipe(pipeName, waitMs);
-	pipe = CreateFile(pipeName, GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
+	WaitNamedPipeA(pipeName.c_str(), waitMs);
+	pipe = CreateFileA(pipeName.c_str(), GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0);
 	if (pipe == INVALID_HANDLE_VALUE)
 	{
 		throw std::runtime_error(BRAND_NAME " driver unavailable. Make sure SteamVR is running and the " BRAND_NAME " add-on is enabled in SteamVR settings.");
@@ -165,12 +175,19 @@ void IPCClient::ConnectInternal(DWORD waitMs)
 		throw std::runtime_error("Invalid IPC response with size " + std::to_string(bytesRead));
 	}
 
-	if (response.type != protocol::ResponseHandshake || response.protocol.version != protocol::Version)
+	if (response.type != protocol::ResponseHandshake)
 	{
-		throw std::runtime_error(
-			"Incorrect driver version installed, try reinstalling " BRAND_NAME ". (Client: " +
-			std::to_string(protocol::Version) + ", Driver: " +
-			std::to_string(response.protocol.version) + ")"
+		throw std::runtime_error("Unexpected IPC handshake response type " + std::to_string(response.type));
+	}
+
+	// Usually SpaceSwitch was updated while SteamVR kept running the old driver, so restarting SteamVR is
+	// the first thing to try.
+	if (response.protocol.version != protocol::Version)
+	{
+		throw MismatchError(Mismatch::Version,
+			"The running " BRAND_NAME " driver speaks protocol " + std::to_string(response.protocol.version) +
+			" and this overlay protocol " + std::to_string(protocol::Version) +
+			". Restart SteamVR to load the installed driver; if that doesn't help, reinstall " BRAND_NAME "."
 		);
 	}
 
@@ -178,7 +195,7 @@ void IPCClient::ConnectInternal(DWORD waitMs)
 	// Version bump; using it would misread every later response.
 	if (moreData || bytesRead != sizeof response)
 	{
-		throw std::runtime_error(
+		throw MismatchError(Mismatch::Layout,
 			"The " BRAND_NAME " driver and overlay both report protocol version " + std::to_string(protocol::Version) +
 			" but disagree on its layout (driver response " + std::to_string(bytesRead) + (moreData ? "+" : "") +
 			" bytes, expected " + std::to_string(sizeof response) + "). Install matching builds and restart SteamVR."

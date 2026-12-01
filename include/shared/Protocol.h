@@ -213,6 +213,10 @@ namespace protocol
 
 	// Wire contract for the handshake, across every protocol version: the response type at offset 0 and the
 	// version at offset 8, so any overlay can read any driver's version and explain a mismatch (IPCClient).
-	static_assert(offsetof(Response, type) == 0 && offsetof(Response, protocol) == 8,
+	static_assert(offsetof(Response, type) == 0 && offsetof(Response, protocol) == 8 &&
+		offsetof(Protocol, version) == 0 && sizeof(Protocol::version) == 4 && sizeof(ResponseType) == 4,
 		"handshake layout must not change between protocol versions");
+	// The handshake request is sent as just its type (IPCClient), so the type must stay first and 4 bytes.
+	static_assert(offsetof(Request, type) == 0 && sizeof(RequestType) == 4,
+		"handshake request layout must not change between protocol versions");
 }

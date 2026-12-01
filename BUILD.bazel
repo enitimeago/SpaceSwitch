@@ -226,6 +226,20 @@ cc_test(
     ],
 )
 
+# IPCClient against fake drivers on a private pipe (safe while SteamVR runs).
+cc_test(
+    name = "ipc_handshake_test",
+    srcs = [
+        "src/overlay/IPCClient.cpp",
+        "tests/IPCHandshakeTest.cpp",
+    ],
+    copts = CXX20,
+    deps = [
+        ":overlay_headers",
+        "//3rdparty:openvr_driver",
+    ],
+)
+
 # Fixture DLLs for qlhs_dll_watch_test: the same source, named like QuestLHSync's
 # standalone driver and like upstream SpaceSync's driver.
 [
