@@ -33,6 +33,10 @@ ALLOWED = {
     ("tests/brand_check.py", None),
     # Removes stale upstream DLLs from the staging folder.
     ("build.bat", r"driver_spacesync\.dll"),
+    ("build-bazel.bat", r"driver_spacesync\.dll"),
+    # The DLL-watch test's fixture is named like upstream's driver on purpose (checked against Brand.h below,
+    # as CMake's OUTPUT_NAME is).
+    ("BUILD.bazel", r"driver_spacesync\.dll"),
 }
 
 SKIP_PREFIXES = ("3rdparty/", "docs/")
@@ -91,9 +95,15 @@ def consistency_problems():
     # Attribution must name the upstream projects, which a blanket rename would turn into SpaceSwitch.
     expect("UI credit line attributes SpaceSync", "a fork of SpaceSync by Shinyflvres" in read("src/overlay/UserInterface.cpp"), True)
 
-    bat = read("build.bat")
-    for name in (exe, dll, b["BRAND_NAME"] + "_Installer.exe"):
-        expect(f"build.bat mentions {name}", name in bat, True)
+    bazel = read("BUILD.bazel")
+    expect("Bazel overlay target", f'name = "{b["BRAND_NAME"]}"' in bazel, True)
+    expect("Bazel driver target", f'name = "{dll}"' in bazel, True)
+    expect("Bazel upstream fixture", f'"{b["UPSTREAM_DRIVER_DLL"]}"' in bazel, True)
+
+    for script in ("build.bat", "build-bazel.bat"):
+        bat = read(script)
+        for name in (exe, dll, b["BRAND_NAME"] + "_Installer.exe"):
+            expect(f"{script} mentions {name}", name in bat, True)
     return problems
 
 
