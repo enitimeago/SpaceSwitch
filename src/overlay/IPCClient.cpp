@@ -3,6 +3,7 @@
 
 #include "IPCClient.h"
 
+#include <cstddef>
 #include <string>
 #include <stdexcept>
 
@@ -90,22 +91,21 @@ protocol::Response IPCClient::SendBlocking(const protocol::Request &request)
 	}
 }
 
-void IPCClient::Send(const protocol::Request &request)
+void IPCClient::Send(const protocol::Request &request, DWORD size)
 {
 	DWORD bytesWritten;
-	BOOL success = WriteFile(pipe, &request, sizeof request, &bytesWritten, 0);
+	BOOL success = WriteFile(pipe, &request, size, &bytesWritten, 0);
 	if (!success)
 	{
 		throw std::runtime_error("Error writing IPC request. Error: " + LastErrorString(GetLastError()));
 	}
 }
 
-protocol::Response IPCClient::Receive()
+DWORD IPCClient::ReceiveAny(protocol::Response &response, bool &moreData)
 {
-	protocol::Response response(protocol::ResponseInvalid);
-	DWORD bytesRead;
-
+	DWORD bytesRead = 0;
 	BOOL success = ReadFile(pipe, &response, sizeof response, &bytesRead, 0);
+	moreData = false;
 	if (!success)
 	{
 		DWORD lastError = GetLastError();
@@ -113,11 +113,21 @@ protocol::Response IPCClient::Receive()
 		{
 			throw std::runtime_error("Error reading IPC response. Error: " + LastErrorString(lastError));
 		}
+		moreData = true;
 	}
+	return bytesRead;
+}
 
-	if (bytesRead != sizeof response)
+protocol::Response IPCClient::Receive()
+{
+	protocol::Response response(protocol::ResponseInvalid);
+	bool moreData;
+	DWORD bytesRead = ReceiveAny(response, moreData);
+
+	// A longer message would leave its rest in the pipe, to be misread as the next response.
+	if (moreData || bytesRead != sizeof response)
 	{
-		throw std::runtime_error("Invalid IPC response with size " + std::to_string(bytesRead));
+		throw std::runtime_error("Invalid IPC response with size " + std::to_string(bytesRead) + (moreData ? "+" : ""));
 	}
 
 	return response;
@@ -139,8 +149,21 @@ void IPCClient::ConnectInternal(DWORD waitMs)
 		throw std::runtime_error("Couldn't set pipe mode. Error: " + LastErrorString(GetLastError()));
 	}
 
-	Send(protocol::Request(protocol::RequestHandshake));
-	auto response = Receive();
+	// The driver may be from another protocol version (SpaceSwitch updated while vrserver still runs the old
+	// driver), with a larger or smaller Request and Response than ours. A full-size request would make a
+	// driver with a smaller Request drop the pipe, and a short reply would fail the size check, both before
+	// the version check below could explain the problem. So send only the type, which every driver's
+	// handshake handler needs, and read the version from any reply that carries it (Protocol.h pins where).
+	const protocol::Request handshake(protocol::RequestHandshake);
+	Send(handshake, sizeof handshake.type);
+	protocol::Response response(protocol::ResponseInvalid);
+	bool moreData;
+	DWORD bytesRead = ReceiveAny(response, moreData);
+
+	if (bytesRead < offsetof(protocol::Response, protocol) + sizeof(protocol::Protocol))
+	{
+		throw std::runtime_error("Invalid IPC response with size " + std::to_string(bytesRead));
+	}
 
 	if (response.type != protocol::ResponseHandshake || response.protocol.version != protocol::Version)
 	{
@@ -148,6 +171,17 @@ void IPCClient::ConnectInternal(DWORD waitMs)
 			"Incorrect driver version installed, try reinstalling " BRAND_NAME ". (Client: " +
 			std::to_string(protocol::Version) + ", Driver: " +
 			std::to_string(response.protocol.version) + ")"
+		);
+	}
+
+	// Same version must mean the same layout. A mismatch here is a build whose protocol changed without a
+	// Version bump; using it would misread every later response.
+	if (moreData || bytesRead != sizeof response)
+	{
+		throw std::runtime_error(
+			"The " BRAND_NAME " driver and overlay both report protocol version " + std::to_string(protocol::Version) +
+			" but disagree on its layout (driver response " + std::to_string(bytesRead) + (moreData ? "+" : "") +
+			" bytes, expected " + std::to_string(sizeof response) + "). Install matching builds and restart SteamVR."
 		);
 	}
 }

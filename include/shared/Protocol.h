@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #ifndef _OPENVR_API
@@ -199,7 +200,9 @@ namespace protocol
 	{
 		ResponseType type;
 
-		union {
+		// alignas(8) keeps the union, and so the version, at offset 8 whatever DriverStatus contains. It changes
+		// nothing today (DriverStatus has doubles); it stops a smaller DriverStatus from moving the version.
+		union alignas(8) {
 			Protocol protocol;
 			DriverStatus status;
 		};
@@ -207,4 +210,9 @@ namespace protocol
 		Response() : type(ResponseInvalid) { }
 		Response(ResponseType type) : type(type) { }
 	};
+
+	// Wire contract for the handshake, across every protocol version: the response type at offset 0 and the
+	// version at offset 8, so any overlay can read any driver's version and explain a mismatch (IPCClient).
+	static_assert(offsetof(Response, type) == 0 && offsetof(Response, protocol) == 8,
+		"handshake layout must not change between protocol versions");
 }
