@@ -477,7 +477,8 @@ bool ServerTrackedDeviceProvider::ObserveHeadset() {
   LOG("Headset identity: serial '%s', model '%s', system '%s'%s", serial.c_str(), model.c_str(), system.c_str(),
       changed ? " (changed)" : "");
  }
- if (changed) { qlhs::HeadsetChanged(); headsetResetPending = true; }
+ qlhs::HeadsetObserved(serialOK ? serial : std::string(), changed);
+ if (changed) headsetResetPending = true;
  qlhs::SetProfilePending(headsetIdentity.pending);
  return changed;
 }

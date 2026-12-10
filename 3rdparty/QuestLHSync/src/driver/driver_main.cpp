@@ -42,6 +42,11 @@ static std::atomic<Relations*> g_effect_rel{nullptr};
 // Serialises publication with the external-driver backstop. Never held while joining.
 static std::recursive_mutex g_embedded_m;
 static bool g_embedded_on = false, g_embedded_gravity = true;
+// The serial device 0 had when the engine classified it; g_kind never revisits a classified index, so this is the
+// headset the engine is bound to (or the one it set aside) for the session.
+static std::mutex g_bound_m;
+static bool g_bound_seen = false;
+static std::string g_bound_serial;
 // A disabled Gravity forgets its devices every pass and looks their calibration up again, 4 times a second.
 static bool GravityLogOnce(const std::string &s) {
   static std::mutex m;
@@ -429,6 +434,13 @@ class Provider : public vr::IServerTrackedDeviceProvider {
       vr::ETrackedPropertyError e = vr::TrackedProp_Success;
       int32_t cls = props->GetInt32Property(c, vr::Prop_DeviceClass_Int32, &e);
       std::string serial = GetStr(c, vr::Prop_SerialNumber_String), model = GetStr(c, vr::Prop_ModelNumber_String);
+#ifdef QLHS_EMBEDDED
+      if (i == vr::k_unTrackedDeviceIndex_Hmd) {
+        std::lock_guard<std::mutex> g(g_bound_m);
+        g_bound_seen = true;
+        g_bound_serial = serial;
+      }
+#endif
       if (cls == vr::TrackedDeviceClass_HMD && sys == "lighthouse" && g_hmd.load() < 0) {  // an Index, a Vive, ...
         SetWired(sys, model);
         g_kind[i] = kOther;  // not moved: its own lighthouse tracking is the truth
@@ -862,7 +874,11 @@ void EngineCleanup() {
   g_provider.Cleanup();
 }
 void EngineRunFrame() { std::lock_guard<std::recursive_mutex> l(g_embedded_m); g_provider.RunFrame(); }
-bool EngineSawHeadset() { return g_kind[vr::k_unTrackedDeviceIndex_Hmd].load() != kUnknown; }
+bool EngineBoundHeadset(std::string &serial) {
+  std::lock_guard<std::mutex> g(g_bound_m);
+  serial = g_bound_serial;
+  return g_bound_seen;
+}
 alignment::Inputs EngineState() {
   std::lock_guard<std::recursive_mutex> l(g_embedded_m);
   Xf x{};

@@ -933,9 +933,8 @@ void UserInterface::RenderCamera()
 		{
 			if (CalCtx.driverStatus.cameraInitReason == 2 || CalCtx.driverStatus.cameraInitReason == 4)
 				Hint("Built-in cameras unavailable. Unregister standalone QuestLHSync and restart SteamVR; check the driver log.", w);
-			if (CalCtx.driverStatus.cameraRestartRequired)
-				Hint("Headset changed: restart SteamVR to use cameras.", w);
-			else if (CalCtx.alignmentMethod == protocol::AlignmentMethod::SpaceSync)
+			// A restart-required engine gets its own heading below.
+			if (!CalCtx.driverStatus.cameraRestartRequired && CalCtx.alignmentMethod == protocol::AlignmentMethod::SpaceSync)
 				Hint("SpaceSync alignment is selected; camera corrections are not applied.", w);
 		}
 		VSpace(12);
@@ -982,6 +981,13 @@ void UserInterface::RenderCamera()
 			color = s.paused ? P.yellow : P.green; break;
 		case QLHS_STARTING: break;
 		default: title = "Unknown camera state"; break;
+		}
+		// The engine's own state keeps reading "waiting for base stations" while it gets no poses: say why instead.
+		if (!external && DriverConnected() && CalCtx.driverStatus.cameraRestartRequired)
+		{
+			title = "Headset changed: restart SteamVR";
+			hint = "The cameras stay bound to the headset SteamVR started with. Reconnect that headset, or restart SteamVR to use this one.";
+			color = P.danger;
 		}
 		Text(F.semibold, 19, color, title);
 		Hint(hint, w);

@@ -65,8 +65,41 @@ int main() {
  identity.pending = false; // Accepted B policy.
  check(!identity.Observe("B", "model", "streamer", true));
  check(!identity.pending);
- check(identity.Observe("B", "new model", "streamer", true));
- check(identity.pending); // A complete, genuinely changed identity still matters.
+ // A Steam Frame renames itself ("Steam Frame" -> "Deckard MP") under the same
+ // serial a second after it appears: not a replacement.
+ check(!identity.Observe("B", "new model", "new streamer", true));
+ check(!identity.pending && identity.Accepts("B"));
+ check(identity.Observe("C", "new model", "new streamer", true));
+ check(identity.pending); // Another serial is another headset.
+ // Camera engine restart latch. Before the engine looks at device 0, nothing is bound.
+ check(RestartVerdict(false, "", "B", true, false) == Restart::Keep);
+ check(RestartVerdict(false, "", "", false, false) == Restart::Keep);
+ // Bound to A: A -> B latches once, B -> A clears, A again does nothing.
+ check(RestartVerdict(true, "A", "A", false, false) == Restart::Keep);
+ check(RestartVerdict(true, "A", "B", true, false) == Restart::Latch);
+ check(RestartVerdict(true, "A", "B", false, true) == Restart::Keep);
+ check(RestartVerdict(true, "A", "A", true, true) == Restart::Clear);
+ check(RestartVerdict(true, "A", "A", false, false) == Restart::Keep);
+ // A -> placeholder P -> B: still not the bound headset, the latch stays.
+ check(RestartVerdict(true, "A", "P", true, false) == Restart::Latch);
+ check(RestartVerdict(true, "A", "B", true, true) == Restart::Keep);
+ // Bound to a placeholder P (the engine set it aside): the real headset needs a restart.
+ check(RestartVerdict(true, "P", "A", true, false) == Restart::Latch);
+ // An unreadable observed serial neither latches nor clears.
+ check(RestartVerdict(true, "A", "", false, false) == Restart::Keep);
+ check(RestartVerdict(true, "A", "", false, true) == Restart::Keep);
+ // An unreadable bound serial: only HeadsetIdentity's change can latch, and nothing clears.
+ check(RestartVerdict(true, "", "A", false, false) == Restart::Keep);
+ check(RestartVerdict(true, "", "B", true, false) == Restart::Latch);
+ check(RestartVerdict(true, "", "A", true, true) == Restart::Keep);
+ // A renamed headset end to end: same serial, so no change and no latch.
+ {
+  HeadsetIdentity frame;
+  check(!frame.Observe("F", "Steam Frame", "cv", true));
+  bool changed = frame.Observe("F", "Deckard MP", "cv", true);
+  check(!changed && !frame.pending);
+  check(RestartVerdict(true, "F", "F", changed, false) == Restart::Keep);
+ }
  for (bool pending : {false, true}) {
   check(GateProfile(Owner::External, pending) == Owner::External);
   for (auto owner : {Owner::Nobody, Owner::Camera, Owner::SpaceSync})

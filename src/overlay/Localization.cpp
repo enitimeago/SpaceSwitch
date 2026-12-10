@@ -110,6 +110,8 @@ namespace loc
 {"Cameras disabled by driver_questlhsync.enable. Restart SteamVR after enabling.", "driver_questlhsync.enable によりカメラが無効です。有効にして SteamVR を再起動してください。", "driver_questlhsync.enable 已禁用摄像头。启用后请重启 SteamVR。"},
 {"Built-in cameras unavailable. Unregister standalone QuestLHSync and restart SteamVR; check the driver log.", "内蔵カメラを利用できません。単体版 QuestLHSync の登録を解除して SteamVR を再起動し、ドライバーログを確認してください。", "内置摄像头不可用。请取消独立版 QuestLHSync 的注册并重启 SteamVR，检查驱动日志。"},
 {"External QuestLHSync owns alignment; this choice has no effect.", "単体版 QuestLHSync が位置合わせを担当しているため、この選択は無効です。", "独立版 QuestLHSync 正在控制对齐，此选择无效。"},
+{"Headset changed: restart SteamVR", "ヘッドセットが変わりました: SteamVR を再起動してください", "头显已更换：请重启 SteamVR", "헤드셋이 바뀌었습니다: SteamVR를 다시 시작하세요"},
+{"The cameras stay bound to the headset SteamVR started with. Reconnect that headset, or restart SteamVR to use this one.", "カメラは SteamVR 起動時のヘッドセットに結び付いたままです。そのヘッドセットを再接続するか、このヘッドセットで使うには SteamVR を再起動してください。", "摄像头仍绑定在 SteamVR 启动时的头显上。请重新连接该头显，或重启 SteamVR 以使用当前头显。", "카메라는 SteamVR를 시작할 때의 헤드셋에 연결된 상태입니다. 그 헤드셋을 다시 연결하거나, 이 헤드셋으로 사용하려면 SteamVR를 다시 시작하세요."},
 {"Headset changed: restart SteamVR to use cameras.", "ヘッドセットが変わりました。カメラを使うには SteamVR を再起動してください。", "头显已更换，请重启 SteamVR 以使用摄像头。"},
 {"Waiting for the headset module.", "ヘッドセットモジュールを待機中です。", "正在等待头显模块。"},
 			{ "SteamVR Running", "SteamVR 起動中", "SteamVR 运行中", "SteamVR 실행중" },

@@ -4,6 +4,7 @@
 #include "StandaloneDllWatch.h"
 #include "ExternalLoadFence.h"
 #include "QuestLHSyncEmbedded.h"
+#include "HeadsetIdentity.h"
 #include "Logging.h"
 #include <atomic>
 #include <filesystem>
@@ -39,18 +40,32 @@ void SetProfilePending(bool pending) {
  if (pending && started) EngineEnabled(false);
 }
 alignment::Method SelectedMethod() { return restartRequired ? alignment::Method::SpaceSync : method.load(); }
-void HeadsetChanged() {
- // The latch protects a camera engine that has bound itself to the previous headset. Before it has
- // classified SteamVR's headset there is nothing to retarget: Steam Link shows a placeholder device
- // ("Disconnected VRLink Headset") at index 0 before the real one, and that is discovery, not a swap.
+void HeadsetObserved(const std::string& serial, bool changed) {
+ // The latch protects a camera engine bound to one headset from another one's poses: the engine never
+ // reclassifies device 0. Before it has classified the headset there is nothing to retarget: Steam Link
+ // shows a placeholder device ("Disconnected VRLink Headset") at index 0 before the real one, and that is
+ // discovery, not a swap. After, it is the serial the engine bound to that counts, not the last one seen:
+ // a headset that drops out and comes back under the same serial gets its cameras back.
  if (!started || reason != InitReason::Running) return;
- if (!EngineSawHeadset()) {
+ std::string bound;
+ bool looked = EngineBoundHeadset(bound);
+ if (!looked && changed)
   LOG("QuestLHSync embedded: headset identity changed before the camera engine looked at it; cameras stay available");
-  return;
+ switch (alignment::RestartVerdict(looked, bound, serial, changed, restartRequired.load())) {
+  case alignment::Restart::Latch:
+   if (!restartRequired.exchange(true)) {
+    LOG("QuestLHSync embedded: headset '%s' replaced '%s', which the camera engine bound to; the engine gets no poses "
+        "(base stations included) until that headset is back or SteamVR restarts", serial.c_str(),
+        bound.empty() ? "(unreadable serial)" : bound.c_str());
+    EngineEnabled(false);
+   }
+   break;
+  case alignment::Restart::Clear:
+   if (restartRequired.exchange(false))
+    LOG("QuestLHSync embedded: headset '%s' is back; the camera engine gets poses again", serial.c_str());
+   break;
+  case alignment::Restart::Keep: break;
  }
- if (!restartRequired.exchange(true))
-  LOG("QuestLHSync embedded: headset changed after the camera engine bound to it; cameras are off until SteamVR restarts");
- EngineEnabled(false);
 }
 bool RestartRequired() { return restartRequired; }
 alignment::Owner CurrentOwner() {
