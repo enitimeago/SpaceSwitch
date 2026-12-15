@@ -27,7 +27,6 @@ public:
 	explicit IPCClient(std::string pipeName = SPACESYNC_PIPE_NAME) : pipeName(std::move(pipeName)) { }
 	~IPCClient();
 
-	void Connect();
 	// One attempt. On failure, LastMismatch()/LastMismatchMessage() say whether a driver answered but didn't
 	// match; both are cleared by a successful connection or by finding no driver at all.
 	bool TryConnect();
@@ -42,7 +41,7 @@ public:
 	protocol::Response Receive();
 
 private:
-	void ConnectInternal(DWORD waitMs = 1000);
+	void ConnectInternal(DWORD waitMs);
 	void Disconnect();
 	// Reads one message into response, whatever its size. Returns the bytes read; moreData is true when the
 	// message was larger than a Response and the rest is still unread.

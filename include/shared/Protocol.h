@@ -219,4 +219,9 @@ namespace protocol
 	// The handshake request is sent as just its type (IPCClient), so the type must stay first and 4 bytes.
 	static_assert(offsetof(Request, type) == 0 && sizeof(RequestType) == 4,
 		"handshake request layout must not change between protocol versions");
+
+	// The handshake can't see a Request whose layout changed under the same Version, so catch that here. Sizes
+	// only: a change that keeps them, such as swapping two fields, needs a Version bump just the same.
+	static_assert(sizeof(Request) == 272 && sizeof(Response) == 296,
+		"protocol layout changed: bump protocol::Version, then update these sizes");
 }

@@ -26,34 +26,6 @@ IPCClient::~IPCClient()
 		CloseHandle(pipe);
 }
 
-void IPCClient::Connect()
-{
-	const int maxAttempts = 3;
-	DWORD delayMs = 2000;
-
-	for (int attempt = 1; attempt <= maxAttempts; ++attempt)
-	{
-		try
-		{
-			ConnectInternal();
-			return;
-		}
-		catch (const std::runtime_error& e)
-		{
-			if (pipe && pipe != INVALID_HANDLE_VALUE)
-				CloseHandle(pipe);
-			pipe = INVALID_HANDLE_VALUE;
-
-			if (attempt >= 3)
-				throw;
-
-			fprintf(stderr, "IPC connect failed (attempt %d/3), retrying in %lums: %s\n", attempt, delayMs, e.what());
-			Sleep(delayMs);
-			delayMs *= 2;
-		}
-	}
-}
-
 bool IPCClient::TryConnect()
 {
 	try

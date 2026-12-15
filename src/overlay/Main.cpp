@@ -44,6 +44,7 @@
 #include "imgui_impl_openvr.h"
 
 #include "Calibration.h"
+#include "IPCClient.h"
 #include "Configuration.h"
 #include "UserInterface.h"
 #include "Theme.h"
@@ -493,7 +494,8 @@ int main(int argc, char** argv)
     if (!g_desktopPreview)
     {
         InitCalibrator();
-        if (!DriverConnected())
+        // A driver that answered but doesn't match is logged with its reason by UserInterface::BuildStatus.
+        if (!DriverConnected() && DriverClient().LastMismatch() == IPCClient::Mismatch::None)
             lighthouse::Note("driver not reachable at startup, will keep retrying");
     }
     try {
