@@ -2124,3 +2124,9 @@ void ApplyChaperoneBounds()
 	vr::VRChaperoneSetup()->SetWorkingPlayAreaSize(CalCtx.chaperone.playSpaceSize.v[0], CalCtx.chaperone.playSpaceSize.v[1]);
 	vr::VRChaperoneSetup()->CommitWorkingCopy(vr::EChaperoneConfigFile_Live);
 }
+
+// The driver connection, for diagnostics such as why a driver that answered could not be used.
+const IPCClient &DriverClient()
+{
+	return Driver;
+}

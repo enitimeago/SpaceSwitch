@@ -176,5 +176,9 @@ target_compile_features(qlhs_lockfile_test PRIVATE cxx_std_20)
 add_executable(qlhs_policy_test tests/AlignmentPolicyTest.cpp)
 target_include_directories(qlhs_policy_test PRIVATE include/driver include/shared)
 
+add_executable(ipc_handshake_test tests/IPCHandshakeTest.cpp src/overlay/IPCClient.cpp)
+target_include_directories(ipc_handshake_test PRIVATE include/overlay include/shared)
+target_link_libraries(ipc_handshake_test PRIVATE OpenVR::Driver)
+
 add_executable(qlhs_camera_status_test tests/CameraStatusTest.cpp)
 target_include_directories(qlhs_camera_status_test PRIVATE include/overlay)

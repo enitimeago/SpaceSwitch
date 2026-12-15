@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #ifndef _OPENVR_API
@@ -199,7 +200,9 @@ namespace protocol
 	{
 		ResponseType type;
 
-		union {
+		// alignas(8) keeps the union, and so the version, at offset 8 whatever DriverStatus contains. It changes
+		// nothing today (DriverStatus has doubles); it stops a smaller DriverStatus from moving the version.
+		union alignas(8) {
 			Protocol protocol;
 			DriverStatus status;
 		};
@@ -207,4 +210,18 @@ namespace protocol
 		Response() : type(ResponseInvalid) { }
 		Response(ResponseType type) : type(type) { }
 	};
+
+	// Wire contract for the handshake, across every protocol version: the response type at offset 0 and the
+	// version at offset 8, so any overlay can read any driver's version and explain a mismatch (IPCClient).
+	static_assert(offsetof(Response, type) == 0 && offsetof(Response, protocol) == 8 &&
+		offsetof(Protocol, version) == 0 && sizeof(Protocol::version) == 4 && sizeof(ResponseType) == 4,
+		"handshake layout must not change between protocol versions");
+	// The handshake request is sent as just its type (IPCClient), so the type must stay first and 4 bytes.
+	static_assert(offsetof(Request, type) == 0 && sizeof(RequestType) == 4,
+		"handshake request layout must not change between protocol versions");
+
+	// The handshake can't see a Request whose layout changed under the same Version, so catch that here. Sizes
+	// only: a change that keeps them, such as swapping two fields, needs a Version bump just the same.
+	static_assert(sizeof(Request) == 272 && sizeof(Response) == 296,
+		"protocol layout changed: bump protocol::Version, then update these sizes");
 }

@@ -204,7 +204,25 @@ void IPCServer::CompletedReadCallback(DWORD err, DWORD bytesRead, LPOVERLAPPED o
 
 	if (err == 0 && bytesRead > 0)
 	{
-		pipeInst->server->HandleRequest(pipeInst->request, pipeInst->response);
+		// The handshake may be just its type (newer overlays send only that, so any driver can answer it).
+		// Every other request must be a whole Request: a shorter one would be read from a buffer still
+		// holding the previous request's bytes. Only a same-version overlay with another layout sends one.
+		const bool whole = bytesRead == sizeof protocol::Request;
+		const bool handshake = bytesRead >= sizeof pipeInst->request.type && pipeInst->request.type == protocol::RequestHandshake;
+		if (whole || handshake)
+		{
+			pipeInst->server->HandleRequest(pipeInst->request, pipeInst->response);
+		}
+		else
+		{
+			static bool logged = false; // completion routines all run on the IPC thread
+			if (!logged)
+			{
+				LOG("IPC request of %d bytes rejected, expected %d: the overlay was built with a different protocol layout under the same version", (int) bytesRead, (int) sizeof protocol::Request);
+				logged = true;
+			}
+			pipeInst->response = protocol::Response(protocol::ResponseInvalid);
+		}
 		success = WriteFileEx(
 			pipeInst->pipe,
 			&pipeInst->response,

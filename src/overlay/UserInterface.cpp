@@ -9,6 +9,7 @@
 #include "Theme.h"
 #include "Version.h"
 #include "CameraStatus.h"
+#include "IPCClient.h"
 #undef DrawText // Windows GDI macro conflicts with ui::DrawText.
 #undef small    // Windows RPC macro conflicts with local button options.
 
@@ -161,8 +162,31 @@ UserInterface::Status UserInterface::BuildStatus(const VRState& state) const
 
 	if (vr::VRSystem() && !DriverConnected())
 	{
-		s.headline = "SpaceSwitch driver not loaded";
-		s.detail = "Restart SteamVR and enable the SpaceSwitch add-on";
+		// A driver that answered but doesn't match is not "not loaded": say what to do about it, and log the
+		// full reason (versions, sizes) once each time it changes, as connection retries repeat every 3 s.
+		const IPCClient& driver = DriverClient();
+		static std::string loggedMismatch;
+		if (driver.LastMismatchMessage() != loggedMismatch)
+		{
+			loggedMismatch = driver.LastMismatchMessage();
+			if (!loggedMismatch.empty())
+				lighthouse::Note(loggedMismatch.c_str());
+		}
+		if (driver.LastMismatch() == IPCClient::Mismatch::Version)
+		{
+			s.headline = "SpaceSwitch driver is a different version";
+			s.detail = "Restart SteamVR; reinstall if it persists";
+		}
+		else if (driver.LastMismatch() == IPCClient::Mismatch::Layout)
+		{
+			s.headline = "SpaceSwitch driver doesn't match this build";
+			s.detail = "Install matching builds and restart SteamVR";
+		}
+		else
+		{
+			s.headline = "SpaceSwitch driver not loaded";
+			s.detail = "Restart SteamVR and enable the SpaceSwitch add-on";
+		}
 		s.color = P.danger;
 	}
 	else if (CalCtx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync)

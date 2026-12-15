@@ -216,6 +216,8 @@ extern CalibrationContext CalCtx;
 
 void InitCalibrator();
 bool DriverConnected();
+class IPCClient;
+const IPCClient &DriverClient();
 void CalibrationTick(double time);
 void UpdateOpenHouseDetection(double time);
 void StartCalibration();
