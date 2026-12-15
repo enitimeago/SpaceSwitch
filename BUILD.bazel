@@ -58,6 +58,21 @@ genrule(
     tools = ["@windows_sdk//:rc"],
 )
 
+# The calibration solver. Its only dependency is Eigen: no OpenVR, ImGui or calibration context.
+cc_library(
+    name = "calibration_solver",
+    srcs = ["src/overlay/CalibrationSolver.cpp"],
+    hdrs = ["include/overlay/CalibrationSolver.h"],
+    copts = CXX20,
+    includes = ["include/overlay"],
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = ["//3rdparty:eigen"],
+)
+
 cc_binary(
     name = "SpaceSwitch",
     srcs = [
@@ -113,6 +128,7 @@ cc_binary(
         "//conditions:default": [],
     }),
     deps = [
+        ":calibration_solver",
         ":imgui_impl_openvr",
         ":overlay_headers",
         "//3rdparty:eigen",
@@ -155,6 +171,22 @@ cc_binary(
 )
 
 # --- Tests (CMake builds these as plain executables; here they are cc_tests) ---
+
+# The calibration solver on synthetic data, linking the same library as the overlay.
+cc_test(
+    name = "calibration_solver_test",
+    srcs = ["tests/CalibrationSolverTest.cpp"],
+    copts = CXX20,
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = [
+        ":calibration_solver",
+        "//3rdparty:eigen",
+    ],
+)
 
 cc_test(
     name = "qlhs_ownership_test",

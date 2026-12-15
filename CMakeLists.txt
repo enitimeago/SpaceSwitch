@@ -60,6 +60,7 @@ add_executable(SpaceSync
     "src/overlay/VulkanRenderer.cpp"
     "src/overlay/ImGuiWindow.cpp"
     "src/overlay/Calibration.cpp"
+    "src/overlay/CalibrationSolver.cpp"
     "src/overlay/Configuration.cpp"
     "src/overlay/IPCClient.cpp"
     "src/overlay/UserInterface.cpp"
@@ -182,3 +183,8 @@ target_link_libraries(ipc_handshake_test PRIVATE OpenVR::Driver)
 
 add_executable(qlhs_camera_status_test tests/CameraStatusTest.cpp)
 target_include_directories(qlhs_camera_status_test PRIVATE include/overlay)
+
+add_executable(calibration_solver_test tests/CalibrationSolverTest.cpp src/overlay/CalibrationSolver.cpp)
+target_include_directories(calibration_solver_test PRIVATE include/overlay)
+target_link_libraries(calibration_solver_test PRIVATE Eigen)
+target_compile_definitions(calibration_solver_test PRIVATE _HAS_DEPRECATED_NEGATORS=1 _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS)
