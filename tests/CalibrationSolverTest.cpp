@@ -43,6 +43,7 @@ struct Truth
 	double hmdScale = 1.0;                                 // headset space reports distances this much too long
 	double latency = 0.0;                                  // tracker poses arrive this many seconds late
 	bool walk = false;                                     // move around the room (needed for scale)
+	double turnRate = 0.0;                                 // degrees per second of steady turning, to face every way
 	bool yawOnly = false;                                  // degenerate motion: turn around one axis only
 	double rate = 45.0, seconds = 12.0;                    // a FAST calibration is 8 steps of 1.5 s
 	double posNoise = 0.0005, rotNoiseDeg = 0.05;
@@ -51,7 +52,7 @@ struct Truth
 // Headset pose in true headset space at time t: a look-around with tilt and roll, like the wizard asks for.
 static void HeadAt(const Truth& truth, double t, Eigen::Matrix3d& rot, Eigen::Vector3d& pos)
 {
-	const double yaw = 70 * std::sin(0.9 * t), pitch = truth.yawOnly ? 0 : 35 * std::sin(1.7 * t + 0.4),
+	const double yaw = truth.turnRate * t + 70 * std::sin(0.9 * t), pitch = truth.yawOnly ? 0 : 35 * std::sin(1.7 * t + 0.4),
 		roll = truth.yawOnly ? 0 : 25 * std::sin(1.3 * t + 1.1);
 	rot = Euler(yaw, pitch, roll);
 	pos = Eigen::Vector3d(0.1 * std::sin(0.7 * t), 1.65 + 0.05 * std::sin(1.1 * t), 0.1 * std::cos(0.5 * t));
@@ -179,6 +180,30 @@ int main()
 	slow.rate = 16.0; // what real sessions get: the overlay samples at most every 50 ms
 	slow.seconds = 24.0;
 	CheckRecovers("walking, at the overlay's real sample rate", slow, Noisy);
+
+	std::printf("\n== sample pairs half a turn apart don't get opposite rotation axes\n");
+	{
+		Truth t;
+		t.walk = true;
+		t.turnRate = 30.0;
+		t.rotNoiseDeg = 1.0;
+		const auto samples = Generate(t);
+		int pairs = 0, flipped = 0;
+		for (size_t i = 0; i < samples.size(); ++i)
+			for (size_t j = 0; j < i; ++j)
+			{
+				const DSample d = DeltaRotationSamples(samples[i], samples[j]);
+				if (!d.valid) continue;
+				++pairs;
+				if (d.ref.dot(t.rotation * d.target) < 0) ++flipped;
+			}
+		expect(pairs > 10000, "enough pairs left", pairs, 10000, 0);
+		near("flipped pairs", flipped, 0, 0);
+		t.rotNoiseDeg = Truth().rotNoiseDeg;
+		Tolerance tol = Noisy;
+		tol.tauMs = 0.5; // flipped pairs used to throw the latency search off by 1 ms here
+		CheckRecovers("turning all the way round", t, tol);
+	}
 
 	std::printf("\n== headset scale carried over when it can't be fitted\n");
 	{

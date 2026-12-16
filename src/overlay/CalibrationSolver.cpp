@@ -40,7 +40,10 @@ DSample DeltaRotationSamples(Sample s1, Sample s2)
 	// Reject samples that were too close to each other.
 	auto refA = AngleFromRotationMatrix3(dref);
 	auto targetA = AngleFromRotationMatrix3(dtarget);
-	ds.valid = refA > 0.4 && targetA > 0.4 && ds.ref.norm() > 0.01 && ds.target.norm() > 0.01;
+	// Half a turn one way is also half a turn the other way, so near 180 degrees a little noise can give the two
+	// devices opposite axes. The margin has to exceed how far they disagree, which is a few degrees in practice.
+	const double maxA = 170.0 * EIGEN_PI / 180.0;
+	ds.valid = refA > 0.4 && targetA > 0.4 && refA < maxA && targetA < maxA && ds.ref.norm() > 0.01 && ds.target.norm() > 0.01;
 
 	return ds;
 }
