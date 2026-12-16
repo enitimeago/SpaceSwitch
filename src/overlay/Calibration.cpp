@@ -1270,6 +1270,7 @@ static void RecordSolveResult(const CalibrationContext &ctx, double tauRot, doub
 }
 
 // Saves the session if recording is on. Never affects the calibration itself.
+// On failure, call it before logging the reason: the UI shows only the last line of the log.
 static void FinishRecording(CalibrationContext &ctx, CalibrationRecording::Outcome outcome)
 {
 	std::filesystem::path folder = RecordingsFolder();
@@ -1577,9 +1578,9 @@ void CalibrationTick(double time)
 		{
 			char buf[256];
 			snprintf(buf, sizeof buf, "%s for more than a second, aborting calibration! Previous calibration restored.\n", problem ? problem : "Tracking lost");
-			CalCtx.Log(buf);
 			RecordSolveInputs(ctx);
 			FinishRecording(ctx, CalibrationRecording::Outcome::TrackingLost);
+			CalCtx.Log(buf);
 			AbortAndRestoreProfile(ctx);
 		}
 		return;
@@ -1602,8 +1603,8 @@ void CalibrationTick(double time)
 
 		if (samples.size() < 40)
 		{
-			CalCtx.Log("Not enough samples were collected, aborting calibration! Previous calibration restored.\n");
 			FinishRecording(ctx, CalibrationRecording::Outcome::TooFewSamples);
+			CalCtx.Log("Not enough samples were collected, aborting calibration! Previous calibration restored.\n");
 			AbortAndRestoreProfile(ctx);
 			return;
 		}
@@ -1614,8 +1615,8 @@ void CalibrationTick(double time)
 		{
 			if (++coplanarRetries >= 10)
 			{
-				CalCtx.Log("Not enough rotation variety after several attempts, aborting calibration! Previous calibration restored.\n");
 				FinishRecording(ctx, CalibrationRecording::Outcome::TooUniform);
+				CalCtx.Log("Not enough rotation variety after several attempts, aborting calibration! Previous calibration restored.\n");
 				AbortAndRestoreProfile(ctx);
 				return;
 			}
@@ -1687,8 +1688,8 @@ void CalibrationTick(double time)
 		// TODO: this is an problem for future considering automatic calibration fixing.
 		if (rmsError > 0.1)
 		{
-			CalCtx.Log("Calibration quality is too low, aborting! Previous calibration restored. Try again with a slower calibration speed, moving smoothly.\n");
 			FinishRecording(ctx, CalibrationRecording::Outcome::QualityTooLow);
+			CalCtx.Log("Calibration quality is too low, aborting! Previous calibration restored. Try again with a slower calibration speed, moving smoothly.\n");
 			AbortAndRestoreProfile(ctx);
 			return;
 		}

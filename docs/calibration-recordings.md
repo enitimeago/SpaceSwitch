@@ -10,7 +10,7 @@ Recording is off unless this folder exists:
 
     mkdir "%LOCALAPPDATA%\SpaceSwitch\recordings"
 
-Then calibrate as usual. The calibration log names the file it saved. Calibrations that fail after
+Then calibrate as usual. A new file appears in the folder. Calibrations that fail after
 sampling has started are saved too; ones you cancel are not. Delete or rename the folder to stop.
 
 ## What is in one
