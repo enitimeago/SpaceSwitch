@@ -62,7 +62,8 @@ static std::vector<Sample> Generate(const Truth& truth, unsigned seed = 1)
 {
 	std::mt19937 rng(seed);
 	std::normal_distribution<double> unit(0.0, 1.0);
-	auto jitter = [&](double sigma) { return Eigen::Vector3d(unit(rng), unit(rng), unit(rng)) * sigma; };
+	// The return type matters: deduced, it is an Eigen expression that refers to the dead temporary.
+	auto jitter = [&](double sigma) -> Eigen::Vector3d { return Eigen::Vector3d(unit(rng), unit(rng), unit(rng)) * sigma; };
 	auto jitterRot = [&](double sigmaDeg) {
 		Eigen::Vector3d v = jitter(sigmaDeg * EIGEN_PI / 180.0);
 		return v.norm() < 1e-12 ? Eigen::Matrix3d::Identity() : Eigen::AngleAxisd(v.norm(), v.normalized()).toRotationMatrix();
@@ -120,9 +121,9 @@ struct Tolerance
 {
 	double rotDeg, transMm, offsetMm, rmsMm, tauMs, scale;
 };
-// Noisy input (0.5 mm, 0.05 deg per pose): measured errors are about 0.06 deg, 2.5 mm, 3.5 mm, 1.5-2 mm RMS
-// and up to 3 ms; these bounds leave headroom over that without hiding a regression.
-static const Tolerance Noisy = { 0.1, 4.0, 5.0, 3.0, 4.0, 0.001 };
+// Noisy input (0.5 mm, 0.05 deg per pose): measured errors are up to 0.02 deg, 0.5 mm, 0.3 mm, 1.8 mm RMS, 3 ms
+// (from the headset scale bias below, otherwise 1.3 ms) and 0.0003; these bounds leave some headroom over that.
+static const Tolerance Noisy = { 0.03, 1.0, 0.6, 2.5, 3.5, 0.0006 };
 
 static void CheckRecovers(const char* name, const Truth& truth, const Tolerance& tol)
 {
