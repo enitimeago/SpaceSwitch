@@ -45,12 +45,51 @@ struct DSample
 	Eigen::Vector3d ref, target;
 };
 
+// Everything the solve needs besides the samples.
+struct SolveInputs
+{
+	bool noHeadTracker = false;             // level against gravity instead of trusting the measured tilt
+	double trackerModelScale = 1.0;
+	double carriedHeadsetScale = 1.0;       // absolute; used when no scale can be fitted
+	bool savedUpValid = false;              // whether `savedUp` comes from tilt history or is the default
+	Eigen::Vector3d savedUp = Eigen::Vector3d::UnitY();
+	double savedUpSigma = 0.4 * EIGEN_PI / 180.0;   // radians
+	bool mountWasRefined = false;           // the stored mount is kept if the new measurement is close to it
+	Eigen::Vector4d storedMountRotation{ 1, 0, 0, 0 };   // w, x, y, z
+	Eigen::Vector3d storedMountTranslation = Eigen::Vector3d::Zero();
+};
+
+struct SolveResult
+{
+	bool ok = false;                        // false when the residual is too high to use; mount and spot are then unset
+	double tauRot = 0.0, tauPos = 0.0;      // target-to-headset latency in seconds, 0 when not found
+	double headsetScale = 1.0;
+	Eigen::Vector3d rotation = Eigen::Vector3d::Zero();      // euler degrees, z y x
+	Eigen::Vector3d translation = Eigen::Vector3d::Zero();   // centimetres
+	double rmsError = 0.0;                                   // metres
+	bool mountRefined = false;                               // the stored mount was kept
+	Eigen::Vector4d mountRotation{ 1, 0, 0, 0 };             // headset relative to the tracker; w, x, y, z
+	Eigen::Vector3d mountTranslation = Eigen::Vector3d::Zero();
+	Eigen::Vector3d spot = Eigen::Vector3d::Zero();          // mean tracker position, in lighthouse space
+
+	double PositionLatency() const { return tauPos != 0.0 ? tauPos : tauRot; }
+};
+
 // Receives the solver's progress and diagnostic lines. Calibration.cpp points it at CalCtx.Log.
 extern void (*SolverLog)(const std::string &msg);
 
 extern const double AxisVarianceThreshold;
 // Fitted headset scales outside this range are rejected.
 extern const double MinCalibratedScale, MaxCalibratedScale;
+// A solve with a higher RMS residual (metres) than this is rejected.
+extern const double MaxResidualError;
+
+// The whole solve, for samples that already passed the count and SecondAxisVariance checks. The rest of this
+// header is its steps.
+SolveResult SolveCalibration(std::vector<Sample> samples, const SolveInputs &inputs);
+
+Eigen::Matrix3d RotationFromEuler(const Eigen::Vector3d &degrees);   // z y x, as in SolveResult::rotation
+double AngleBetween(const Eigen::Vector3d &a, const Eigen::Vector3d &b);
 
 Eigen::Vector3d RotationVector(const Eigen::Matrix3d& rot);
 double AngleFromRotationMatrix3(const Eigen::Matrix3d& rot);

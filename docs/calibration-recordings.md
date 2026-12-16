@@ -20,6 +20,13 @@ overlay collected, before latency and scale correction, and include any that a "
 uniform" retry later dropped (`dropped-samples` counts those). Gaps in the sample times are ticks
 where tracking was lost.
 
+## Replaying them
+
+`calibration_replay` runs recordings through the current solver and lists every value that changed
+from what the recording build got. From the repository root, in cmd:
+
+    for %f in ("%LOCALAPPDATA%\SpaceSwitch\recordings\*.txt") do @bazelisk run //:calibration_replay -- "%f"
+
 ## Before sharing one
 
 There are no device serials in a recording, but it does have the headset and tracker models and

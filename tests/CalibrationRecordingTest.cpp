@@ -3,6 +3,7 @@
 #include "CalibrationRecording.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -23,26 +24,26 @@ static CalibrationRecording Example()
 	r.trackerModel = "";
 	r.sequenceStart = 1234.1;
 	r.sequenceSeconds = 12.0;
-	r.noHeadTracker = true;
-	r.trackerModelScale = 1.0034;
-	r.carriedHeadsetScale = 0.9981;
-	r.savedUpValid = true;
-	r.savedUp = { 0.01, 0.9999, -0.02 };
-	r.savedUpSigma = 0.1 + 0.2;
-	r.mountWasRefined = true;
-	r.storedMountRotation = { 0.5, -0.5, 0.25, 1.0 / 3.0 };
-	r.storedMountTranslation = { 0.011, 0.012, 0.013 };
+	r.inputs.noHeadTracker = true;
+	r.inputs.trackerModelScale = 1.0034;
+	r.inputs.carriedHeadsetScale = 0.9981;
+	r.inputs.savedUpValid = true;
+	r.inputs.savedUp = { 0.01, 0.9999, -0.02 };
+	r.inputs.savedUpSigma = 0.1 + 0.2;
+	r.inputs.mountWasRefined = true;
+	r.inputs.storedMountRotation = { 0.5, -0.5, 0.25, 1.0 / 3.0 };
+	r.inputs.storedMountTranslation = { 0.011, 0.012, 0.013 };
 	r.outcome = CalibrationRecording::Outcome::QualityTooLow;
 	r.droppedSamples = 1;
-	r.tauRot = 0.021;
-	r.tauPos = -0.022;
-	r.headsetScale = 1.0021;
-	r.rotation = { 35, -4, 3 };
-	r.translation = { 42, -7, 130 };
-	r.rmsError = std::numeric_limits<double>::denorm_min();
-	r.mountRefined = true;
-	r.mountRotation = { 0.1, 0.2, 0.3, 0.4 };
-	r.mountTranslation = { 0.021, 0.022, 0.023 };
+	r.result.tauRot = 0.021;
+	r.result.tauPos = -0.022;
+	r.result.headsetScale = 1.0021;
+	r.result.rotation = { 35, -4, 3 };
+	r.result.translation = { 42, -7, 130 };
+	r.result.rmsError = std::numeric_limits<double>::denorm_min();
+	r.result.mountRefined = true;
+	r.result.mountRotation = { 0.1, 0.2, 0.3, 0.4 };
+	r.result.mountTranslation = { 0.021, 0.022, 0.023 };
 	for (int n = 0; n < 3; n++)
 	{
 		Sample s;
@@ -87,13 +88,13 @@ int main()
 	expect(Reads(text, got), "reads what it writes");
 	expect(got.appVersion == want.appVersion && got.headsetModel == want.headsetModel && got.trackerModel == want.trackerModel, "strings, including an empty one");
 	expect(got.sequenceStart == want.sequenceStart && got.sequenceSeconds == want.sequenceSeconds, "sequence timing");
-	expect(got.noHeadTracker && got.trackerModelScale == want.trackerModelScale && got.carriedHeadsetScale == want.carriedHeadsetScale, "mode and scales");
-	expect(got.savedUpValid && got.savedUp == want.savedUp && got.savedUpSigma == want.savedUpSigma, "saved world up");
-	expect(got.mountWasRefined && got.storedMountRotation == want.storedMountRotation && got.storedMountTranslation == want.storedMountTranslation, "stored mount");
+	expect(got.inputs.noHeadTracker && got.inputs.trackerModelScale == want.inputs.trackerModelScale && got.inputs.carriedHeadsetScale == want.inputs.carriedHeadsetScale, "mode and scales");
+	expect(got.inputs.savedUpValid && got.inputs.savedUp == want.inputs.savedUp && got.inputs.savedUpSigma == want.inputs.savedUpSigma, "saved world up");
+	expect(got.inputs.mountWasRefined && got.inputs.storedMountRotation == want.inputs.storedMountRotation && got.inputs.storedMountTranslation == want.inputs.storedMountTranslation, "stored mount");
 	expect(got.outcome == want.outcome && got.droppedSamples == 1, "outcome");
-	expect(got.tauRot == want.tauRot && got.tauPos == want.tauPos && got.headsetScale == want.headsetScale, "latency and headset scale");
-	expect(got.rotation == want.rotation && got.translation == want.translation && got.rmsError == want.rmsError, "transform and residual");
-	expect(got.mountRefined && got.mountRotation == want.mountRotation && got.mountTranslation == want.mountTranslation, "resulting mount");
+	expect(got.result.tauRot == want.result.tauRot && got.result.tauPos == want.result.tauPos && got.result.headsetScale == want.result.headsetScale, "latency and headset scale");
+	expect(got.result.rotation == want.result.rotation && got.result.translation == want.result.translation && got.result.rmsError == want.result.rmsError, "transform and residual");
+	expect(got.result.mountRefined && got.result.mountRotation == want.result.mountRotation && got.result.mountTranslation == want.result.mountTranslation, "resulting mount");
 	bool same = got.samples.size() == want.samples.size();
 	for (size_t i = 0; same && i < want.samples.size(); i++)
 	{

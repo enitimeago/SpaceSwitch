@@ -91,6 +91,7 @@ Eigen::Vector3d CalibrateRotation(const std::vector<Sample>& samples)
 }
 
 static const double ScaleSpreadThreshold = 0.5;
+const double MaxResidualError = 0.1;
 const double MinCalibratedScale = 0.97;
 const double MaxCalibratedScale = 1.03;
 
@@ -423,4 +424,274 @@ double RetargetingErrorRMS(const std::vector<Sample> &samples, const Eigen::Vect
 		accum += (calScale * (calRot * sample.target.trans) + calTrans - (sample.ref.rot * hmdToTargetPos + sample.ref.trans)).squaredNorm();
 
 	return std::sqrt(accum / (double)samples.size());
+}
+
+Eigen::Matrix3d RotationFromEuler(const Eigen::Vector3d &degrees)
+{
+	Eigen::Vector3d e = degrees * EIGEN_PI / 180.0;
+	return (Eigen::AngleAxisd(e(0), Eigen::Vector3d::UnitZ()) *
+		Eigen::AngleAxisd(e(1), Eigen::Vector3d::UnitY()) *
+		Eigen::AngleAxisd(e(2), Eigen::Vector3d::UnitX())).toRotationMatrix();
+}
+
+static Eigen::Matrix3d YawRotation(double angle)
+{
+	return Eigen::AngleAxisd(angle, Eigen::Vector3d::UnitY()).toRotationMatrix();
+}
+
+static double YawBetween(const Eigen::Matrix3d &rot, const Eigen::Matrix3d &base)
+{
+	Eigen::Matrix3d y = rot * base.transpose();
+	return std::atan2(y(0, 2) - y(2, 0), y(0, 0) + y(2, 2));
+}
+
+static Eigen::Matrix3d ShortestArc(const Eigen::Vector3d &from, const Eigen::Vector3d &to)
+{
+	Eigen::Vector3d a = from.normalized(), b = to.normalized();
+	Eigen::Vector3d axis = a.cross(b);
+	double s = axis.norm(), c = a.dot(b);
+	if (s < 1e-15)
+		return Eigen::Matrix3d::Identity();
+	return Eigen::AngleAxisd(std::atan2(s, c), axis / s).toRotationMatrix();
+}
+
+double AngleBetween(const Eigen::Vector3d &a, const Eigen::Vector3d &b)
+{
+	return std::atan2(a.cross(b).norm(), a.dot(b));
+}
+
+static std::vector<DSample> RotationPairs(const std::vector<Sample> &samples)
+{
+	std::vector<DSample> pairs;
+	for (size_t i = 0; i < samples.size(); i++)
+		for (size_t j = 0; j < i; j++)
+		{
+			auto delta = DeltaRotationSamples(samples[i], samples[j]);
+			if (delta.valid)
+				pairs.push_back(delta);
+		}
+	return pairs;
+}
+
+static Eigen::Matrix3d YawFromRotationAxes(const std::vector<DSample> &pairs, const Eigen::Matrix3d &level)
+{
+	double a = 0.0, b = 0.0;
+	for (auto &p : pairs)
+	{
+		Eigen::Vector3d v = level * p.target;
+		a += p.ref.x() * v.x() + p.ref.z() * v.z();
+		b += p.ref.x() * v.z() - p.ref.z() * v.x();
+	}
+	return YawRotation(std::atan2(b, a)) * level;
+}
+
+static Eigen::Matrix3d YawFromPositions(const std::vector<Sample> &samples, const Eigen::Matrix3d &level)
+{
+	Eigen::Matrix<double, 8, 8> AtA = Eigen::Matrix<double, 8, 8>::Zero();
+	Eigen::Matrix<double, 8, 1> Atb = Eigen::Matrix<double, 8, 1>::Zero();
+	for (auto &s : samples)
+	{
+		Eigen::Vector3d v = level * s.target.trans, p = s.ref.trans;
+		const Eigen::Matrix3d &q = s.ref.rot;
+		Eigen::Matrix<double, 3, 8> A = Eigen::Matrix<double, 3, 8>::Zero();
+		Eigen::Vector3d b;
+		A(0, 0) = v.x(); A(0, 1) = v.z(); A(0, 2) = 1.0; A.block<1, 3>(0, 5) = -q.row(0); b(0) = p.x();
+		A(1, 3) = 1.0; A.block<1, 3>(1, 5) = -q.row(1); b(1) = p.y() - v.y();
+		A(2, 0) = v.z(); A(2, 1) = -v.x(); A(2, 4) = 1.0; A.block<1, 3>(2, 5) = -q.row(2); b(2) = p.z();
+		AtA += A.transpose() * A;
+		Atb += A.transpose() * b;
+	}
+	Eigen::Matrix<double, 8, 1> x = AtA.fullPivLu().solve(Atb);
+	return YawRotation(std::atan2(x(1), x(0))) * level;
+}
+
+static Eigen::Matrix3d FuseYaw(const std::vector<DSample> &pairs, const std::vector<Sample> &samples, const Eigen::Matrix3d &fromAxes, const Eigen::Matrix3d &fromPositions, const Eigen::Matrix3d &level, double &axesWeight)
+{
+	double er = 0.0, sr = 0.0;
+	for (auto &p : pairs)
+	{
+		Eigen::Vector3d v = fromAxes * p.target;
+		er += (p.ref - v).squaredNorm();
+		sr += v.x() * v.x() + v.z() * v.z();
+	}
+	double varAxes = er / (std::max)(sr, 1e-12);
+
+	Eigen::Matrix<double, 6, 6> AtA = Eigen::Matrix<double, 6, 6>::Zero();
+	Eigen::Matrix<double, 6, 1> Atb = Eigen::Matrix<double, 6, 1>::Zero();
+	Eigen::Vector3d center = Eigen::Vector3d::Zero();
+	for (auto &s : samples)
+	{
+		Eigen::Matrix<double, 3, 6> A;
+		A.block<3, 3>(0, 0) = Eigen::Matrix3d::Identity();
+		A.block<3, 3>(0, 3) = -s.ref.rot;
+		Eigen::Vector3d b = s.ref.trans - fromPositions * s.target.trans;
+		AtA += A.transpose() * A;
+		Atb += A.transpose() * b;
+		center += fromPositions * s.target.trans;
+	}
+	Eigen::Matrix<double, 6, 1> td = AtA.fullPivLu().solve(Atb);
+	center /= (double)samples.size();
+	double ep = 0.0, sp = 0.0;
+	for (auto &s : samples)
+	{
+		Eigen::Vector3d v = fromPositions * s.target.trans;
+		ep += (s.ref.trans - (v + td.head<3>() - s.ref.rot * td.tail<3>())).squaredNorm();
+		Eigen::Vector3d d = v - center;
+		sp += d.x() * d.x() + d.z() * d.z();
+	}
+	double varPositions = ep / (std::max)(sp, 1e-12);
+
+	axesWeight = varAxes + varPositions > 0.0 ? varPositions / (varAxes + varPositions) : 0.5;
+	double ya = YawBetween(fromAxes, level), yp = YawBetween(fromPositions, level);
+	return YawRotation(ya + (1.0 - axesWeight) * std::remainder(yp - ya, 2.0 * EIGEN_PI)) * level;
+}
+
+static Eigen::Matrix3d LevelledRotation(const SolveInputs &inputs, const std::vector<Sample> &samples, const Eigen::Matrix3d &fullRot)
+{
+	auto pairs = RotationPairs(samples);
+	if (pairs.size() < 10)
+		return fullRot;
+
+	double er = 0.0, sr = 0.0;
+	for (auto &p : pairs)
+	{
+		er += (p.ref - fullRot * p.target).squaredNorm();
+		sr += p.target.squaredNorm();
+	}
+	double calVar = er / (std::max)(sr, 1e-12);
+
+	const Eigen::Vector3d priorUp = inputs.savedUp;
+	const double priorSigma = inputs.savedUpSigma;
+	double priorVar = priorSigma * priorSigma;
+	double calWeight = priorVar / (priorVar + calVar);
+	Eigen::Vector3d calUp = fullRot.transpose() * Eigen::Vector3d::UnitY();
+	Eigen::Vector3d up = (calWeight * calUp + (1.0 - calWeight) * priorUp).normalized();
+	Eigen::Matrix3d level = ShortestArc(up, Eigen::Vector3d::UnitY());
+
+	double axesWeight = 0.5;
+	Eigen::Matrix3d rot = FuseYaw(pairs, samples, YawFromRotationAxes(pairs, level), YawFromPositions(samples, level), level, axesWeight);
+
+	const double deg = 180.0 / EIGEN_PI;
+	char buf[320];
+	snprintf(buf, sizeof buf, "Levelled with %s: measured tilt %.2f deg, reference tilt %.2f deg (+-%.2f), used %.2f deg; yaw %.0f%% from head turns, %.0f%% from head movement\n",
+		inputs.savedUpValid ? "the saved world tilt" : "lighthouse gravity",
+		AngleBetween(calUp, Eigen::Vector3d::UnitY()) * deg, AngleBetween(priorUp, Eigen::Vector3d::UnitY()) * deg, priorSigma * deg,
+		AngleBetween(up, Eigen::Vector3d::UnitY()) * deg, axesWeight * 100.0, (1.0 - axesWeight) * 100.0);
+	SolverLog(buf);
+	return rot;
+}
+
+// https://stackoverflow.com/questions/12374087/average-of-multiple-quaternions/27410865
+static void ComputeRelativeOffset(const SolveInputs &inputs, SolveResult &result, const std::vector<Sample> &samples, const Eigen::Matrix3d &calRot, const Eigen::Vector3d &calTrans, double calScale)
+{
+	if (samples.empty())
+		return;
+
+	Eigen::Matrix4d quatAccum = Eigen::Matrix4d::Zero();
+	Eigen::Vector3d transAccum = Eigen::Vector3d::Zero();
+
+	for (auto &sample : samples)
+	{
+		Eigen::Matrix3d trackerRot = calRot * sample.target.rot;
+		Eigen::Vector3d trackerTrans = calScale * (calRot * sample.target.trans) + calTrans;
+
+		Eigen::Matrix3d offsetRot = trackerRot.transpose() * sample.ref.rot;
+		Eigen::Vector3d offsetTrans = trackerRot.transpose() * (sample.ref.trans - trackerTrans);
+
+		Eigen::Quaterniond q(offsetRot);
+		Eigen::Vector4d v(q.w(), q.x(), q.y(), q.z());
+		quatAccum += v * v.transpose();
+		transAccum += offsetTrans;
+	}
+
+	Eigen::SelfAdjointEigenSolver<Eigen::Matrix4d> solver(quatAccum);
+	Eigen::Vector4d avg = solver.eigenvectors().col(3).normalized();
+
+	Eigen::Quaterniond q(avg(0), avg(1), avg(2), avg(3));
+	q.normalize();
+	if (q.w() < 0)
+		q.coeffs() = -q.coeffs();
+
+	transAccum /= (double)samples.size();
+
+	if (inputs.mountWasRefined)
+	{
+		Eigen::Quaterniond stored(inputs.storedMountRotation(0), inputs.storedMountRotation(1), inputs.storedMountRotation(2), inputs.storedMountRotation(3));
+		Eigen::Vector3d storedT = inputs.storedMountTranslation;
+		double angDeg = stored.angularDistance(q) * 180.0 / EIGEN_PI;
+		double transM = (storedT - transAccum).norm();
+		if (angDeg < 5.0 && transM < 0.03)
+		{
+			char buf[256];
+			snprintf(buf, sizeof buf, "Keeping refined mount offset (fresh measurement differs %.1f mm / %.2f deg)\n", transM * 1000.0, angDeg);
+			SolverLog(buf);
+			result.mountRotation = inputs.storedMountRotation;
+			result.mountTranslation = inputs.storedMountTranslation;
+			result.mountRefined = true;
+			return;
+		}
+		SolverLog("Refined mount offset discarded, tracker seems to have been remounted\n");
+	}
+
+	result.mountRotation = { q.w(), q.x(), q.y(), q.z() };
+	result.mountTranslation = transAccum;
+	result.mountRefined = false;
+}
+
+SolveResult SolveCalibration(std::vector<Sample> samples, const SolveInputs &inputs)
+{
+	SolveResult result;
+	char buf[256];
+
+	EstimateTimeOffsets(samples, result.tauRot, result.tauPos);
+	if (result.tauRot != 0.0 || result.tauPos != 0.0)
+	{
+		std::vector<Eigen::Vector3d> omega, velocity;
+		TargetRates(samples, omega, velocity);
+		samples = ShiftTargets(samples, omega, velocity, result.tauRot, result.tauPos);
+	}
+
+	result.rotation = CalibrateRotation(samples);
+	Eigen::Matrix3d calRot = RotationFromEuler(result.rotation);
+
+	const double calScale = 1.0;
+	double fittedHmdScale = EstimateHmdSpaceScale(samples, calRot, inputs.trackerModelScale);
+	if (fittedHmdScale > 0.0)
+		result.headsetScale = fittedHmdScale;
+	else
+	{
+		result.headsetScale = inputs.carriedHeadsetScale * inputs.trackerModelScale;
+		snprintf(buf, sizeof buf, "Keeping the headset scale %.5f (absolute %.5f)\n", result.headsetScale, inputs.carriedHeadsetScale);
+		SolverLog(buf);
+	}
+
+	for (auto &sample : samples)
+		sample.ref.trans /= result.headsetScale;
+
+	if (inputs.noHeadTracker)
+	{
+		calRot = LevelledRotation(inputs, samples, calRot);
+		result.rotation = calRot.eulerAngles(2, 1, 0) * 180.0 / EIGEN_PI;
+		calRot = RotationFromEuler(result.rotation);
+	}
+
+	result.translation = CalibrateTranslation(samples, calRot, calScale);
+	Eigen::Vector3d calTransM = result.translation * 0.01;
+
+	Eigen::Vector3d hmdToTarget = ComputeRefToTargetOffset(samples, calRot, calTransM, calScale);
+	result.rmsError = RetargetingErrorRMS(samples, hmdToTarget, calRot, calTransM, calScale);
+	snprintf(buf, sizeof buf, "Calibration residual error (RMS): %.1f mm\n", result.rmsError * 1000.0);
+	SolverLog(buf);
+
+	if (result.rmsError > MaxResidualError)
+		return result;
+
+	ComputeRelativeOffset(inputs, result, samples, calRot, calTransM, calScale);
+
+	for (auto &sample : samples)
+		result.spot += sample.target.trans;
+	result.spot /= (double)samples.size();
+
+	result.ok = true;
+	return result;
 }

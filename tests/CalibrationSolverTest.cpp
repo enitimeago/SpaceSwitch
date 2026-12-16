@@ -95,29 +95,24 @@ static std::vector<Sample> Generate(const Truth& truth, unsigned seed = 1)
 struct Result
 {
 	double tauRot = 0, tauPos = 0, hmdScale = 1, rmsError = 0;
-	Eigen::Matrix3d rotation;
+	Eigen::Matrix3d rotation, mountRot;
 	Eigen::Vector3d translation, offset;
 };
 
-// The solver steps of CalibrationTick, in its order, without the wizard, profile and OpenVR around them.
-static Result Solve(std::vector<Sample> samples)
+static Result Solve(const std::vector<Sample>& samples)
 {
+	const SolveResult solved = SolveCalibration(samples, SolveInputs());
 	Result r;
-	EstimateTimeOffsets(samples, r.tauRot, r.tauPos);
-	if (r.tauRot != 0.0 || r.tauPos != 0.0)
-	{
-		std::vector<Eigen::Vector3d> omega, velocity;
-		TargetRates(samples, omega, velocity);
-		samples = ShiftTargets(samples, omega, velocity, r.tauRot, r.tauPos);
-	}
-	Eigen::Vector3d euler = CalibrateRotation(samples);
-	r.rotation = Euler(euler(0), euler(1), euler(2));
-	const double fitted = EstimateHmdSpaceScale(samples, r.rotation, 1.0);
-	if (fitted > 0.0) r.hmdScale = fitted;
-	for (auto& s : samples) s.ref.trans /= r.hmdScale;
-	r.translation = CalibrateTranslation(samples, r.rotation, 1.0) * 0.01;
-	r.offset = ComputeRefToTargetOffset(samples, r.rotation, r.translation, 1.0);
-	r.rmsError = RetargetingErrorRMS(samples, r.offset, r.rotation, r.translation, 1.0);
+	r.tauRot = solved.tauRot;
+	r.tauPos = solved.tauPos;
+	r.hmdScale = solved.headsetScale;
+	r.rmsError = solved.rmsError;
+	r.rotation = RotationFromEuler(solved.rotation);
+	r.translation = solved.translation * 0.01;
+	// The solve reports the headset relative to the tracker; the truth is the other way round.
+	const Eigen::Quaterniond mount(solved.mountRotation(0), solved.mountRotation(1), solved.mountRotation(2), solved.mountRotation(3));
+	r.mountRot = mount.toRotationMatrix().transpose();
+	r.offset = -(r.mountRot * solved.mountTranslation);
 	return r;
 }
 
@@ -136,6 +131,7 @@ static void CheckRecovers(const char* name, const Truth& truth, const Tolerance&
 	near("rotation error (deg)", AngleDeg(r.rotation, truth.rotation), 0.0, tol.rotDeg);
 	near("translation error (mm)", (r.translation - truth.translation).norm() * 1000, 0.0, tol.transMm);
 	near("mount offset error (mm)", (r.offset - truth.mountOffset).norm() * 1000, 0.0, tol.offsetMm);
+	near("mount rotation error (deg)", AngleDeg(r.mountRot, truth.mountRot), 0.0, tol.rotDeg);
 	below("residual RMS (mm)", r.rmsError * 1000, tol.rmsMm);
 	near("rotation latency (ms)", r.tauRot * 1000, truth.latency * 1000, tol.tauMs);
 	near("position latency (ms)", r.tauPos * 1000, truth.latency * 1000, tol.tauMs);
@@ -177,6 +173,73 @@ int main()
 	walking.hmdScale = 1.012;
 	walking.latency = 0.020;
 	CheckRecovers("walking, 1.2% headset scale, 20 ms latency", walking, Noisy);
+
+	Truth slow = walking;
+	slow.rate = 16.0; // what real sessions get: the overlay samples at most every 50 ms
+	slow.seconds = 24.0;
+	CheckRecovers("walking, at the overlay's real sample rate", slow, Noisy);
+
+	std::printf("\n== headset scale carried over when it can't be fitted\n");
+	{
+		SolveInputs in;
+		in.trackerModelScale = 0.9969;
+		in.carriedHeadsetScale = 1.01;
+		near("standing: carried scale times tracker scale", SolveCalibration(Generate(still), in).headsetScale, 1.01 * 0.9969, 1e-12);
+		near("walking: fitted scale wins", SolveCalibration(Generate(walking), in).headsetScale, walking.hmdScale, Noisy.scale);
+	}
+
+	std::printf("\n== a stored refined mount is kept only when the new measurement is close\n");
+	{
+		const auto samples = Generate(still);
+		const SolveResult fresh = SolveCalibration(samples, SolveInputs());
+		SolveInputs in;
+		in.mountWasRefined = true;
+		in.storedMountRotation = fresh.mountRotation;
+		in.storedMountTranslation = fresh.mountTranslation + Eigen::Vector3d(0.02, 0, 0);
+		SolveResult r = SolveCalibration(samples, in);
+		expect(r.mountRefined && r.mountTranslation == in.storedMountTranslation, "2 cm away: stored mount kept", r.mountRefined, 1, 0);
+		in.storedMountTranslation = fresh.mountTranslation + Eigen::Vector3d(0.04, 0, 0);
+		r = SolveCalibration(samples, in);
+		expect(!r.mountRefined && r.mountTranslation == fresh.mountTranslation, "4 cm away: new mount used", r.mountRefined, 0, 0);
+	}
+
+	std::printf("\n== without a head tracker the result is levelled towards the saved up\n");
+	{
+		// Lighthouse and headset space both level, so their true relation is a pure yaw.
+		Truth t;
+		t.rotation = Euler(0, 35, 0);
+		t.walk = true;
+		t.rotNoiseDeg = 1.0; // a noisy hand-held device: the measured tilt is worth little
+		const auto samples = Generate(t);
+		SolveInputs in;
+		auto tiltDeg = [](const SolveResult& r) {
+			return AngleBetween(RotationFromEuler(r.rotation).transpose() * Eigen::Vector3d::UnitY(), Eigen::Vector3d::UnitY()) * 180.0 / EIGEN_PI;
+		};
+		const double measured = tiltDeg(SolveCalibration(samples, in));
+		in.noHeadTracker = true;
+		in.savedUpSigma = 1e-6; // all but certain of the saved up
+		const SolveResult levelled = SolveCalibration(samples, in);
+		near("tilt gone when the saved up is certain (deg)", tiltDeg(levelled), 0.0, 0.001);
+		expect(measured > 0.001, "there was tilt to remove (deg)", measured, 0.001, 0);
+		near("yaw still found (deg)", AngleDeg(RotationFromEuler(levelled.rotation), t.rotation), 0.0, 0.5);
+		in.savedUp = Euler(0, 0, 2) * Eigen::Vector3d::UnitY();
+		near("follows a saved up that is 2 deg off", tiltDeg(SolveCalibration(samples, in)), 2.0, 0.001);
+	}
+
+	std::printf("\n== a result that doesn't fit is rejected\n");
+	{
+		Truth t;
+		t.posNoise = 0.2;
+		const SolveResult r = SolveCalibration(Generate(t), SolveInputs());
+		expect(!r.ok && r.rmsError > MaxResidualError, "20 cm of noise", r.rmsError, MaxResidualError, 0);
+	}
+	{
+		SolveResult r;
+		r.tauRot = 0.01;
+		near("no position latency: rotation's is used", r.PositionLatency(), 0.01, 0);
+		r.tauPos = 0.02;
+		near("position latency: used", r.PositionLatency(), 0.02, 0);
+	}
 
 	std::printf("\n== scale is only fitted from enough walking, and only within range\n");
 	{

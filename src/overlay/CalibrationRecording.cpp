@@ -135,26 +135,26 @@ namespace
 		io.Field("tracker-model", r.trackerModel);
 		io.Field("sequence-start", r.sequenceStart);
 		io.Field("sequence-seconds", r.sequenceSeconds);
-		io.Field("no-head-tracker", r.noHeadTracker);
-		io.Field("tracker-model-scale", r.trackerModelScale);
-		io.Field("carried-headset-scale", r.carriedHeadsetScale);
-		io.Field("saved-up-valid", r.savedUpValid);
-		io.Field("saved-up", r.savedUp);
-		io.Field("saved-up-sigma", r.savedUpSigma);
-		io.Field("mount-was-refined", r.mountWasRefined);
-		io.Field("stored-mount-rotation", r.storedMountRotation);
-		io.Field("stored-mount-translation", r.storedMountTranslation);
+		io.Field("no-head-tracker", r.inputs.noHeadTracker);
+		io.Field("tracker-model-scale", r.inputs.trackerModelScale);
+		io.Field("carried-headset-scale", r.inputs.carriedHeadsetScale);
+		io.Field("saved-up-valid", r.inputs.savedUpValid);
+		io.Field("saved-up", r.inputs.savedUp);
+		io.Field("saved-up-sigma", r.inputs.savedUpSigma);
+		io.Field("mount-was-refined", r.inputs.mountWasRefined);
+		io.Field("stored-mount-rotation", r.inputs.storedMountRotation);
+		io.Field("stored-mount-translation", r.inputs.storedMountTranslation);
 		io.Field("outcome", r.outcome);
 		io.Field("dropped-samples", r.droppedSamples);
-		io.Field("tau-rot", r.tauRot);
-		io.Field("tau-pos", r.tauPos);
-		io.Field("headset-scale", r.headsetScale);
-		io.Field("rotation", r.rotation);
-		io.Field("translation", r.translation);
-		io.Field("rms-error", r.rmsError);
-		io.Field("mount-refined", r.mountRefined);
-		io.Field("mount-rotation", r.mountRotation);
-		io.Field("mount-translation", r.mountTranslation);
+		io.Field("tau-rot", r.result.tauRot);
+		io.Field("tau-pos", r.result.tauPos);
+		io.Field("headset-scale", r.result.headsetScale);
+		io.Field("rotation", r.result.rotation);
+		io.Field("translation", r.result.translation);
+		io.Field("rms-error", r.result.rmsError);
+		io.Field("mount-refined", r.result.mountRefined);
+		io.Field("mount-rotation", r.result.mountRotation);
+		io.Field("mount-translation", r.result.mountTranslation);
 	}
 
 	// time, then for the headset and the tracker: rotation (row by row) and translation.
@@ -222,6 +222,7 @@ bool ReadRecording(std::istream &in, CalibrationRecording &recording, std::strin
 	error = reader.error;
 	if (!error.empty())
 		return false;
+	result.result.ok = result.outcome == CalibrationRecording::Outcome::Finished;
 	recording = std::move(result);
 	return true;
 }

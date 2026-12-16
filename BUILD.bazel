@@ -222,6 +222,23 @@ cc_test(
     ],
 )
 
+# Compares recorded calibrations with what the current solver makes of them.
+cc_binary(
+    name = "calibration_replay",
+    srcs = ["tests/CalibrationReplay.cpp"],
+    copts = CXX20,
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = [
+        ":calibration_recording",
+        ":calibration_solver",
+        "//3rdparty:eigen",
+    ],
+)
+
 cc_test(
     name = "qlhs_ownership_test",
     copts = CXX20,

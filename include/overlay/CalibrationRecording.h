@@ -30,34 +30,18 @@ struct CalibrationRecording
 	std::string appVersion;
 	std::string headsetModel, trackerModel;
 
-	// Solve inputs besides the samples.
 	double sequenceStart = 0.0;             // same clock as Sample::time
 	double sequenceSeconds = 0.0;           // the solve is first tried this long after sequenceStart
-	bool noHeadTracker = false;
-	double trackerModelScale = 1.0;
-	double carriedHeadsetScale = 1.0;       // absolute; used when no scale can be fitted
-	bool savedUpValid = false;              // whether `savedUp` comes from tilt history or is the default
-	Eigen::Vector3d savedUp = Eigen::Vector3d::UnitY();
-	double savedUpSigma = 0.0;              // radians
-	bool mountWasRefined = false;           // a stored mount offset may be kept instead of the new one
-	Eigen::Vector4d storedMountRotation{ 1, 0, 0, 0 };   // w, x, y, z
-	Eigen::Vector3d storedMountTranslation = Eigen::Vector3d::Zero();
+	SolveInputs inputs;
 
 	// Every valid sample in order, unshifted and unscaled, including those a "too uniform" retry dropped.
 	std::vector<Sample> samples;
 
-	// What the recording build made of them. Only the outcome and `droppedSamples` are meaningful
-	// unless the solve ran (Finished or QualityTooLow); the mount only when Finished.
 	Outcome outcome = Outcome::TrackingLost;
 	size_t droppedSamples = 0;              // taken off the front by retries before the solve
-	double tauRot = 0.0, tauPos = 0.0;
-	double headsetScale = 1.0;
-	Eigen::Vector3d rotation = Eigen::Vector3d::Zero();      // euler degrees, z y x
-	Eigen::Vector3d translation = Eigen::Vector3d::Zero();   // centimetres
-	double rmsError = 0.0;                                   // metres
-	bool mountRefined = false;                               // the stored mount was kept
-	Eigen::Vector4d mountRotation{ 1, 0, 0, 0 };
-	Eigen::Vector3d mountTranslation = Eigen::Vector3d::Zero();
+	// What the recording build made of them, if the solve ran (Finished or QualityTooLow). `ok` is true
+	// when Finished; `spot` is not stored.
+	SolveResult result;
 };
 
 // Text, one field or sample per line. Numbers round-trip exactly, whatever the locale.
