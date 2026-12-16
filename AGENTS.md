@@ -1,0 +1,4 @@
+- Read `docs/architecture.md` before changing driver/overlay hosting, pose ownership, IPC (`Protocol.h`), profiles (`Configuration.cpp`) or base-station handling.
+- The SpaceSync driver math in `include/driver/` and `src/driver/KalmanFilter.cpp`, and the engine files in `3rdparty/QuestLHSync`, are kept byte-identical to upstream. Check the lists in `docs/upstream-porting.md` and `docs/questlhsync-updates.md` before editing them.
+- Branding and coexistence check: `python tests/brand_check.py` (run whenever porting upstream code or touching manifests, installer, build files or `Brand.h`).
+- Until CMake is retired, keep `CMakeLists.txt` and `BUILD.bazel` targets and tests in sync.

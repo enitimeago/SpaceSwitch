@@ -1,8 +1,8 @@
 """Fails when an upstream SpaceSync identifier shows up outside include/shared/Brand.h.
 
 SpaceSwitch must never share a driver name, app key, pipe, registry key, file or kernel object
-name with upstream SpaceSync, or installing one would break or overwrite the other. Upstream
-merges bring new code that uses SpaceSync's names, so run this after every merge:
+name with upstream SpaceSync, or installing one would break or overwrite the other. Code ported
+from upstream brings SpaceSync's names, so run this after every port (docs/upstream-porting.md):
 
     python tests/brand_check.py
 
