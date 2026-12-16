@@ -4,11 +4,14 @@
 #define WIN32_LEAN_AND_MEAN
 
 #include "Calibration.h"
+#include "CalibrationRecording.h"
 #include "CalibrationSolver.h"
 #include "Configuration.h"
 #include "HeadsetProfilePolicy.h"
 #include "IPCClient.h"
 #include "Sound.h"
+#include "Brand.h"
+#include "Version.h"
 
 #include <string>
 #include <vector>
@@ -17,6 +20,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <sstream>
 #include <cwctype>
@@ -1224,6 +1228,63 @@ static void BeginSamplingPhase(CalibrationContext &ctx, uint32_t targetID, doubl
 static std::vector<Sample> collectedSamples;
 static int coplanarRetries = 0;
 
+// Calibrations are recorded while this folder exists (docs/calibration-recordings.md).
+static std::filesystem::path RecordingsFolder()
+{
+	const wchar_t *localAppData = _wgetenv(L"LOCALAPPDATA");
+	if (!localAppData || !*localAppData)
+		return {};
+	std::error_code ec;
+	std::filesystem::path folder = std::filesystem::path(localAppData) / BRAND_APPDATA_DIR / "recordings";
+	return std::filesystem::is_directory(folder, ec) ? folder : std::filesystem::path();
+}
+
+static CalibrationRecording recording;
+
+// Everything the solve reads besides the samples. Call before the solve changes any of it.
+static void RecordSolveInputs(const CalibrationContext &ctx)
+{
+	recording.appVersion = SPACECAL_VERSION_STRING;
+	recording.headsetModel = GetDeviceModelNumber(vr::k_unTrackedDeviceIndex_Hmd);
+	recording.trackerModel = GetDeviceModelNumber(ctx.targetID);
+	recording.sequenceStart = ctx.sequenceStart;
+	recording.sequenceSeconds = ctx.SequenceSeconds();
+	recording.noHeadTracker = ctx.noHeadTracker;
+	double modelScale = GetLighthouseModelScale(ctx.targetID);
+	recording.trackerModelScale = modelScale > 0.0 ? modelScale : 1.0;
+	recording.carriedHeadsetScale = carriedAbsoluteHmdScale;
+	recording.savedUpValid = SavedWorldUp(ctx, recording.savedUp, recording.savedUpSigma);
+	recording.mountWasRefined = ctx.mountRefined;
+	recording.storedMountRotation = { ctx.relativeRotation.w, ctx.relativeRotation.x, ctx.relativeRotation.y, ctx.relativeRotation.z };
+	recording.storedMountTranslation = { ctx.relativeTranslation.v[0], ctx.relativeTranslation.v[1], ctx.relativeTranslation.v[2] };
+}
+
+static void RecordSolveResult(const CalibrationContext &ctx, double tauRot, double tauPos, double rmsError)
+{
+	recording.tauRot = tauRot;
+	recording.tauPos = tauPos;
+	recording.headsetScale = ctx.hmdScale;
+	recording.rotation = ctx.calibratedRotation;
+	recording.translation = ctx.calibratedTranslation;
+	recording.rmsError = rmsError;
+}
+
+// Saves the session if recording is on. Never affects the calibration itself.
+static void FinishRecording(CalibrationContext &ctx, CalibrationRecording::Outcome outcome)
+{
+	std::filesystem::path folder = RecordingsFolder();
+	if (!folder.empty())
+	{
+		recording.outcome = outcome;
+		std::filesystem::path path = SaveRecording(folder, recording);
+		if (path.empty())
+			ctx.Log("Could not save the calibration recording\n");
+		else
+			ctx.Log("Saved calibration recording " + path.filename().string() + "\n");
+	}
+	recording = CalibrationRecording();
+}
+
 void StartCalibration()
 {
 	if (!vr::VRSystem())
@@ -1246,6 +1307,7 @@ void StartCalibration()
 	Detection.Clear();
 	collectedSamples.clear();
 	coplanarRetries = 0;
+	recording = CalibrationRecording();
 	SendUniverseLock();
 }
 
@@ -1516,6 +1578,8 @@ void CalibrationTick(double time)
 			char buf[256];
 			snprintf(buf, sizeof buf, "%s for more than a second, aborting calibration! Previous calibration restored.\n", problem ? problem : "Tracking lost");
 			CalCtx.Log(buf);
+			RecordSolveInputs(ctx);
+			FinishRecording(ctx, CalibrationRecording::Outcome::TrackingLost);
 			AbortAndRestoreProfile(ctx);
 		}
 		return;
@@ -1525,6 +1589,7 @@ void CalibrationTick(double time)
 	auto &samples = collectedSamples;
 	sample.time = time;
 	samples.push_back(sample);
+	recording.samples.push_back(sample);
 
 	double elapsed = time - ctx.sequenceStart;
 	double total = ctx.SequenceSeconds();
@@ -1533,10 +1598,12 @@ void CalibrationTick(double time)
 	if (elapsed >= total)
 	{
 		CalCtx.Log("\n");
+		RecordSolveInputs(ctx);
 
 		if (samples.size() < 40)
 		{
 			CalCtx.Log("Not enough samples were collected, aborting calibration! Previous calibration restored.\n");
+			FinishRecording(ctx, CalibrationRecording::Outcome::TooFewSamples);
 			AbortAndRestoreProfile(ctx);
 			return;
 		}
@@ -1548,6 +1615,7 @@ void CalibrationTick(double time)
 			if (++coplanarRetries >= 10)
 			{
 				CalCtx.Log("Not enough rotation variety after several attempts, aborting calibration! Previous calibration restored.\n");
+				FinishRecording(ctx, CalibrationRecording::Outcome::TooUniform);
 				AbortAndRestoreProfile(ctx);
 				return;
 			}
@@ -1555,6 +1623,7 @@ void CalibrationTick(double time)
 			char buf[256];
 			snprintf(buf, sizeof buf, "Head movement is too uniform (axis variance %.5f), tilt and turn your head in different directions! Collecting more samples...\n", axisVariance);
 			CalCtx.Log(buf);
+			recording.droppedSamples += samples.size() / 4;
 			samples.erase(samples.begin(), samples.begin() + samples.size() / 4);
 			return;
 		}
@@ -1613,16 +1682,21 @@ void CalibrationTick(double time)
 		char buf2[256];
 		snprintf(buf2, sizeof buf2, "Calibration residual error (RMS): %.1f mm\n", rmsError * 1000.0);
 		CalCtx.Log(buf2);
+		RecordSolveResult(ctx, tauRot, tauPos, rmsError);
 
 		// TODO: this is an problem for future considering automatic calibration fixing.
 		if (rmsError > 0.1)
 		{
 			CalCtx.Log("Calibration quality is too low, aborting! Previous calibration restored. Try again with a slower calibration speed, moving smoothly.\n");
+			FinishRecording(ctx, CalibrationRecording::Outcome::QualityTooLow);
 			AbortAndRestoreProfile(ctx);
 			return;
 		}
 
 		ComputeRelativeOffset(ctx, samples, calRot, calTransM, calScale);
+		recording.mountRefined = ctx.mountRefined;
+		recording.mountRotation = { ctx.relativeRotation.w, ctx.relativeRotation.x, ctx.relativeRotation.y, ctx.relativeRotation.z };
+		recording.mountTranslation = { ctx.relativeTranslation.v[0], ctx.relativeTranslation.v[1], ctx.relativeTranslation.v[2] };
 
 		ctx.calibrationLatencyValid = tauRot != 0.0;
 		ctx.calibrationLatencyRot = tauRot;
@@ -1639,6 +1713,7 @@ void CalibrationTick(double time)
 		ctx.lastCalibrationOk = true;
 		SaveProfile(ctx);
 		CalCtx.Log("Finished calibration, profile saved\n");
+		FinishRecording(ctx, CalibrationRecording::Outcome::Finished);
 
 		if (CalCtx.notificationId != 0) {
 			vr::VRNotifications()->RemoveNotification(CalCtx.notificationId);

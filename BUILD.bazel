@@ -73,6 +73,24 @@ cc_library(
     deps = ["//3rdparty:eigen"],
 )
 
+# Saving and loading calibration sessions (docs/calibration-recordings.md).
+cc_library(
+    name = "calibration_recording",
+    srcs = ["src/overlay/CalibrationRecording.cpp"],
+    hdrs = ["include/overlay/CalibrationRecording.h"],
+    copts = CXX20,
+    includes = ["include/overlay"],
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = [
+        ":calibration_solver",
+        "//3rdparty:eigen",
+    ],
+)
+
 cc_binary(
     name = "SpaceSwitch",
     srcs = [
@@ -128,6 +146,7 @@ cc_binary(
         "//conditions:default": [],
     }),
     deps = [
+        ":calibration_recording",
         ":calibration_solver",
         ":imgui_impl_openvr",
         ":overlay_headers",
@@ -184,6 +203,21 @@ cc_test(
     ],
     deps = [
         ":calibration_solver",
+        "//3rdparty:eigen",
+    ],
+)
+
+cc_test(
+    name = "calibration_recording_test",
+    srcs = ["tests/CalibrationRecordingTest.cpp"],
+    copts = CXX20,
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = [
+        ":calibration_recording",
         "//3rdparty:eigen",
     ],
 )
