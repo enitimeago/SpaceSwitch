@@ -239,6 +239,38 @@ cc_binary(
     ],
 )
 
+# The test includes the provider's source, to replace its clock and folders.
+cc_library(
+    name = "provider_source",
+    textual_hdrs = ["src/driver/ServerTrackedDeviceProvider.cpp"],
+    deps = [":driver_headers"],
+)
+
+# The driver's pose path end to end.
+cc_test(
+    name = "driver_pose_path_test",
+    srcs = [
+        "src/driver/KalmanFilter.cpp",
+        "tests/DriverPosePathTest.cpp",
+    ],
+    copts = CXX20,
+    linkopts = [
+        "ole32.lib",
+        "shell32.lib",
+    ],
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = [
+        ":driver_headers",
+        ":provider_source",
+        "//3rdparty:eigen",
+        "//3rdparty:openvr_driver",
+    ],
+)
+
 cc_test(
     name = "qlhs_ownership_test",
     copts = CXX20,

@@ -185,6 +185,13 @@ target_link_libraries(ipc_handshake_test PRIVATE OpenVR::Driver)
 add_executable(qlhs_camera_status_test tests/CameraStatusTest.cpp)
 target_include_directories(qlhs_camera_status_test PRIVATE include/overlay)
 
+# Includes the provider's source, to replace its clock and folders.
+add_executable(driver_pose_path_test tests/DriverPosePathTest.cpp src/driver/KalmanFilter.cpp)
+target_compile_features(driver_pose_path_test PRIVATE cxx_std_20)
+target_include_directories(driver_pose_path_test PRIVATE . include/driver include/shared)
+target_link_libraries(driver_pose_path_test PRIVATE OpenVR::Driver Eigen)
+target_compile_definitions(driver_pose_path_test PRIVATE _HAS_DEPRECATED_NEGATORS=1 _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS)
+
 add_executable(calibration_solver_test tests/CalibrationSolverTest.cpp src/overlay/CalibrationSolver.cpp)
 target_include_directories(calibration_solver_test PRIVATE include/overlay)
 target_link_libraries(calibration_solver_test PRIVATE Eigen)
