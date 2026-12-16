@@ -40,8 +40,11 @@ static HRESULT FakeKnownFolder(REFKNOWNFOLDERID, DWORD, HANDLE, PWSTR* out)
 #include <Dense>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -100,6 +103,8 @@ namespace qlhs
 struct FakeSteamVR : vr::IVRDriverContext, vr::IVRProperties, vr::IVRServerDriverHost
 {
 	std::string serial = "HEADSET-A";
+	struct Lighthouse { std::string serial; vr::ETrackedDeviceClass deviceClass; };
+	std::map<uint32_t, Lighthouse> lighthouse; // by device index; others belong to another tracking system
 	vr::TrackedDevicePose_t rawPoses[vr::k_unMaxTrackedDeviceCount] = {}; // what override mode reads the tracker from
 
 	void* GetGenericInterface(const char* version, vr::EVRInitError* error) override
@@ -113,15 +118,26 @@ struct FakeSteamVR : vr::IVRDriverContext, vr::IVRProperties, vr::IVRServerDrive
 	}
 	vr::DriverHandle_t GetDriverHandle() override { return 1; }
 
-	vr::ETrackedPropertyError ReadPropertyBatch(vr::PropertyContainerHandle_t, vr::PropertyRead_t* batch, uint32_t count) override
+	vr::ETrackedPropertyError ReadPropertyBatch(vr::PropertyContainerHandle_t container, vr::PropertyRead_t* batch, uint32_t count) override
 	{
+		const auto device = lighthouse.find((uint32_t)container - 1);
+		const bool isLighthouse = device != lighthouse.end();
 		for (uint32_t i = 0; i < count; ++i)
 		{
 			auto& p = batch[i];
 			std::string text;
-			if (p.prop == vr::Prop_SerialNumber_String) text = serial;
+			if (p.prop == vr::Prop_DeviceClass_Int32 && isLighthouse && p.unBufferSize >= sizeof(int32_t))
+			{
+				const int32_t value = device->second.deviceClass;
+				std::memcpy(p.pvBuffer, &value, sizeof value);
+				p.unTag = vr::k_unInt32PropertyTag;
+				p.unRequiredBufferSize = sizeof value;
+				p.eError = vr::TrackedProp_Success;
+				continue;
+			}
+			if (p.prop == vr::Prop_SerialNumber_String) text = isLighthouse ? device->second.serial : serial;
 			else if (p.prop == vr::Prop_ModelNumber_String) text = "Model";
-			else if (p.prop == vr::Prop_TrackingSystemName_String) text = "system";
+			else if (p.prop == vr::Prop_TrackingSystemName_String) text = isLighthouse ? "lighthouse" : "system";
 			else { p.eError = vr::TrackedProp_UnknownProperty; p.unRequiredBufferSize = 0; continue; }
 			p.unTag = vr::k_unStringPropertyTag;
 			p.unRequiredBufferSize = (uint32_t)text.size() + 1;
@@ -183,6 +199,8 @@ static Quaterniond Turn(double yawDeg, double pitchDeg = 0, double rollDeg = 0)
 	return Quaterniond(Eigen::AngleAxisd(yawDeg * k, Vector3d::UnitY()) * Eigen::AngleAxisd(pitchDeg * k, Vector3d::UnitX()) * Eigen::AngleAxisd(rollDeg * k, Vector3d::UnitZ()));
 }
 static double DistanceMm(const Rigid& a, const Rigid& b) { return (a.t - b.t).norm() * 1000.0; }
+// The larger error. std::max would drop a NaN here, hiding a broken pose.
+static double Worse(double a, double b) { return a >= b || std::isnan(a) ? a : b; }
 static double AngleDeg(const Rigid& a, const Rigid& b) { return a.r.angularDistance(b.r) * 180.0 / EIGEN_PI; }
 
 static vr::HmdQuaternion_t ToVr(const Quaterniond& q) { return { q.w(), q.x(), q.y(), q.z() }; }
@@ -226,7 +244,7 @@ static bool Identical(const vr::DriverPose_t& a, const vr::DriverPose_t& b)
 		a.willDriftInYaw == b.willDriftInYaw && a.shouldApplyHeadModel == b.shouldApplyHeadModel && a.deviceIsConnected == b.deviceIsConnected;
 }
 
-static const uint32_t Headset = 0, HeadTracker = 3, Controller = 5, SlamController = 7;
+static const uint32_t Headset = 0, HeadTracker = 3, Controller = 5, SlamController = 7, HipTracker = 9, Station1 = 10, Station2 = 11;
 
 // One SteamVR session with a freshly loaded driver.
 struct Session
@@ -234,8 +252,11 @@ struct Session
 	FakeSteamVR steamvr;
 	std::unique_ptr<ServerTrackedDeviceProvider> driver;
 
-	Session()
+	enum Files { Fresh, KeepFiles }; // KeepFiles: what the previous session saved is still there
+	explicit Session(Files files = Fresh)
 	{
+		std::error_code ec;
+		if (files == Fresh) std::filesystem::remove_all(fakeAppData / BRAND_APPDATA_DIR, ec);
 		qlhs::Reset();
 		fakeTicks += 1000000;
 		vr::CleanupDriverContext(); // forget the previous session's SteamVR
@@ -255,7 +276,13 @@ struct Session
 		return delivered == 1;
 	}
 	bool Untouched(uint32_t id, const vr::DriverPose_t& in) { vr::DriverPose_t out = {}; return Send(id, in, out) && Identical(in, out); }
-	Rigid World(uint32_t id, const vr::DriverPose_t& in) { vr::DriverPose_t out = {}; Send(id, in, out); return WorldOf(out); }
+	// Where the device ends up; NaN, which fails every check, if nothing is delivered.
+	Rigid World(uint32_t id, const vr::DriverPose_t& in)
+	{
+		vr::DriverPose_t out = {};
+		if (Send(id, in, out)) return WorldOf(out);
+		return { Quaterniond::Identity(), Vector3d::Constant(std::numeric_limits<double>::quiet_NaN()) };
+	}
 
 	void Calibrate(uint32_t id, const Rigid& calibration, double scale = 1.0)
 	{
@@ -287,7 +314,8 @@ struct Room
 	Rigid drift = { Turn(4), Vector3d(0.05, 0.02, -0.08) };           // room -> calibrated space
 	double headsetScale = 1.01;                                       // headset space reports distances this much too long
 	Rigid mount = { Turn(80, 10, -5), Vector3d(-0.04, 0.0, 0.085) };  // headset relative to the head tracker
-	Rigid recenter;                                                   // headset's driver-to-world transform
+	Rigid recenter;                                                   // room -> what the headset reports
+	bool recenterHidden = false;                                      // in its poses, not in its driver-to-world transform
 	Rigid controller = { Turn(50, 20, 5), Vector3d(0.3, 1.2, -0.4) }; // in the room, as the headset would report it
 
 	// A calm look-around, slow enough for the driver to trust.
@@ -315,8 +343,10 @@ struct Room
 	}
 	vr::DriverPose_t HeadsetPose(double t) const
 	{
-		vr::DriverPose_t p = MakePose(recenter * Head(t), recenter);
-		SetVelocity(p, [](double at) { return Head(at); }, t);
+		const Rigid driverToWorld = recenterHidden ? Rigid{} : recenter;
+		const Rigid inDriver = driverToWorld.inverse() * recenter;
+		vr::DriverPose_t p = MakePose(recenter * Head(t), driverToWorld);
+		SetVelocity(p, [&](double at) { return inDriver * Head(at); }, t);
 		return p;
 	}
 	vr::DriverPose_t TrackerPose(double t) const
@@ -324,6 +354,12 @@ struct Room
 		vr::DriverPose_t p = MakePose(Tracker(t));
 		SetVelocity(p, [this](double at) { return Tracker(at); }, t);
 		return p;
+	}
+	// On the hip, turning with the head.
+	vr::DriverPose_t HipPose(double t) const
+	{
+		const Quaterniond facing = Turn(25 * std::sin(0.8 * t));
+		return MakePose(Lighthouse({ facing, Vector3d(Head(t).t + facing * Vector3d(0.02, -0.65, 0.08)) }), LighthouseDriver);
 	}
 	vr::DriverPose_t ControllerPose() const { return MakePose(Lighthouse(controller), LighthouseDriver); }
 	// Where the controller belongs in the headset's current space.
@@ -358,9 +394,19 @@ struct Play
 	bool still = false; // the person stops moving
 	vr::ETrackingResult trackerResult = vr::TrackingResult_Running_OK;
 	bool headsetUntouched = true;
+	bool headsetAsleep = false, hipTracker = false;
+	bool allGood = true;
 	vr::DriverPose_t headOut = {}, trackerOut = {}, controllerOut = {};
 	double worstMm = 0.0, worstDeg = 0.0; // controller error against the truth, over the last Run
 
+	void Send(uint32_t id, const vr::DriverPose_t& in, vr::DriverPose_t& out)
+	{
+		const bool delivered = s.Send(id, in, out);
+		const Rigid world = WorldOf(out);
+		if ((delivered && world.t.allFinite() && world.r.coeffs().allFinite()) || !allGood) return;
+		allGood = false; // report it once
+		expect(false, delivered ? "every pose is finite" : "every pose is delivered exactly once");
+	}
 	void Frame()
 	{
 		fakeTicks += 11111;
@@ -385,12 +431,17 @@ struct Play
 		raw.bDeviceIsConnected = true;
 		raw.bPoseIsValid = true;
 
-		s.Send(HeadTracker, tracker, trackerOut);
-		s.Send(Headset, head, headOut);
-		headsetUntouched = headsetUntouched && Identical(head, headOut);
-		s.Send(Controller, room.ControllerPose(), controllerOut);
-		worstMm = (std::max)(worstMm, DistanceMm(WorldOf(controllerOut), room.ControllerTruth()));
-		worstDeg = (std::max)(worstDeg, AngleDeg(WorldOf(controllerOut), room.ControllerTruth()));
+		Send(HeadTracker, tracker, trackerOut);
+		vr::DriverPose_t hipOut = {};
+		if (hipTracker) Send(HipTracker, room.HipPose(t), hipOut);
+		if (!headsetAsleep)
+		{
+			Send(Headset, head, headOut);
+			headsetUntouched = headsetUntouched && Identical(head, headOut);
+		}
+		Send(Controller, room.ControllerPose(), controllerOut);
+		worstMm = Worse(worstMm, DistanceMm(WorldOf(controllerOut), room.ControllerTruth()));
+		worstDeg = Worse(worstDeg, AngleDeg(WorldOf(controllerOut), room.ControllerTruth()));
 	}
 	void Run(double seconds)
 	{
@@ -633,6 +684,246 @@ static void TestFollowWithoutTracker()
 	below("a new calibration forgets it (mm)", DistanceMm(WorldOf(out), room.controller), 1e-6);
 }
 
+static void StartStayAligned(Session& s, const Room& room, uint32_t hip)
+{
+	s.Filters(0);
+	s.Calibrate(Controller, room.calibration);
+	s.Calibrate(HipTracker, room.calibration);
+	protocol::SetHmdTracker c = TrackerCommand(room, true, vr::k_unTrackedDeviceIndexInvalid);
+	c.stayAligned = true;
+	c.stayHipID = hip;
+	s.driver->SetHmdTracker(c);
+}
+
+static void TestStayAligned()
+{
+	const Rigid turned = { Turn(70), Vector3d(0.8, 0.0, -0.6) };
+
+	section("Stay Aligned: a recenter that only shows in the headset's poses");
+	{
+		Session s;
+		Room room;
+		room.drift = {};
+		room.recenterHidden = true;
+		StartStayAligned(s, room, vr::k_unTrackedDeviceIndexInvalid);
+		Play play{ s, room };
+		play.Run(3);
+		below("controller position error before (mm)", play.worstMm, 1e-6);
+		room.recenter = turned;
+		play.Run(0.3);
+		play.Run(3);
+		below("carried over within 0.3 s (mm)", play.worstMm, 5.0);
+		below("rotation (deg)", play.worstDeg, 0.1);
+		expect(play.headsetUntouched, "headset untouched");
+		const protocol::DriverStatus st = s.Status();
+		expect(st.stayActive && !st.stayHipFound && st.stayRecenters == 1 && st.stayHeld == 0, "status: one recenter followed");
+	}
+	{
+		Session s;
+		Room room;
+		room.drift = {};
+		room.recenterHidden = true;
+		StartStayAligned(s, room, vr::k_unTrackedDeviceIndexInvalid);
+		s.driver->SetHmdTracker(TrackerCommand(room, true, vr::k_unTrackedDeviceIndexInvalid));
+		Play play{ s, room };
+		play.Run(3);
+		room.recenter = turned;
+		play.Run(3);
+		below("with Stay Aligned off devices stay where they were (mm)", DistanceMm(WorldOf(play.controllerOut), room.controller), 1e-6);
+		expect(!s.Status().stayActive, "status: off");
+	}
+
+	section("Stay Aligned: a small tracking hiccup isn't followed");
+	{
+		Session s;
+		Room room;
+		room.drift = {};
+		room.recenterHidden = true;
+		StartStayAligned(s, room, vr::k_unTrackedDeviceIndexInvalid);
+		Play play{ s, room };
+		play.Run(2);
+		room.recenter = { Turn(2), Vector3d(0.03, 0.0, 0.01) };
+		play.Run(3);
+		below("devices stay where they were (mm)", DistanceMm(WorldOf(play.controllerOut), room.controller), 1e-6);
+		const protocol::DriverStatus st = s.Status();
+		expect(st.stayRecenters == 0 && st.stayHeld == 1, "status: one hiccup held");
+	}
+
+	section("Stay Aligned: a hip tracker corrects slow drift");
+	Session s;
+	Room room;
+	room.drift = {};
+	room.recenterHidden = true;
+	StartStayAligned(s, room, HipTracker);
+	Play play{ s, room };
+	play.hipTracker = true;
+	play.Run(30);
+	expect(s.Status().stayHipFound && !s.Status().stayBodyReady, "still learning the body after 30 s");
+	play.Run(35);
+	expect(s.Status().stayBodyReady, "done after a minute of standing");
+	below("controller position error so far (mm)", play.worstMm, 5.0);
+	for (int i = 0; i < 120; ++i)
+	{
+		room.drift.t += Vector3d(0.04, 0.0, -0.03) / 120.0; // 5 cm in two minutes
+		play.Run(1);
+	}
+	play.Run(60);
+	play.Run(1);
+	below("5 cm of drift mostly removed (mm)", play.worstMm, 10.0);
+	expect(play.headsetUntouched, "headset untouched");
+	const double corrected = play.worstMm;
+
+	section("Stay Aligned: the correction survives a recenter");
+	room.recenterHidden = false;
+	room.recenter = { Turn(-50), Vector3d(0.3, 0.0, 0.4) };
+	play.Run(1);
+	below("change in controller position error (mm)", std::fabs(play.worstMm - corrected), 2.0);
+
+	section("Stay Aligned: the headset wakes up somewhere else");
+	play.headsetAsleep = true;
+	play.Run(5);
+	play.headsetAsleep = false;
+	room.recenterHidden = true;
+	room.recenter = { Turn(120), Vector3d(-0.7, 0.0, 0.5) };
+	play.Run(1);
+	expect(s.Status().stayRescuing, "checks the alignment against the hip tracker");
+	play.Run(5);
+	play.Run(1);
+	expect(s.Status().stayRescues == 1, "re-aligned once");
+	below("controller position error (mm)", play.worstMm, 5.0);
+	below("controller rotation error (deg)", play.worstDeg, 0.2);
+	expect(play.headsetUntouched, "headset untouched");
+}
+
+// Two base stations that never move, and where SteamVR believes they are. Lighthouse devices report relative to
+// one of them, so when SteamVR changes its mind about a station, the devices it sees jump.
+struct Stations
+{
+	Session& s;
+	Rigid real[2] = { { Turn(30, -20, 2), Vector3d(2.0, 2.3, 1.5) }, { Turn(-140, -25, -3), Vector3d(-2.0, 2.2, -1.5) } };
+	Rigid believed[2] = { real[0], real[1] };
+
+	explicit Stations(Session& session) : s(session)
+	{
+		s.steamvr.lighthouse = {
+			{ Controller, { "LHR-1", vr::TrackedDeviceClass_Controller } },
+			{ HipTracker, { "LHR-2", vr::TrackedDeviceClass_GenericTracker } },
+			{ Station1, { "LHB-1", vr::TrackedDeviceClass_TrackingReference } },
+			{ Station2, { "LHB-2", vr::TrackedDeviceClass_TrackingReference } },
+		};
+		s.Filters(0);
+		s.Calibrate(Controller, SomeCalibration);
+		s.Calibrate(HipTracker, SomeCalibration);
+	}
+	vr::DriverPose_t Reported(const Rigid& device, int station) const
+	{
+		return MakePose(believed[station] * real[station].inverse() * device, believed[station]);
+	}
+	// One frame with the controller really at `device`, seen by `station`. Returns where it comes out.
+	Rigid Frame(const Rigid& device, int station)
+	{
+		fakeTicks += 11111;
+		stationsUntouched = stationsUntouched && s.Untouched(Station1, MakePose(believed[0])) && s.Untouched(Station2, MakePose(believed[1]));
+		// Keeps the other station in use, so a calibration locks both.
+		s.World(HipTracker, Reported(device, 1));
+		return s.World(Controller, Reported(device, station));
+	}
+	bool stationsUntouched = true;
+};
+
+static void SamePlace(const char* what, const Rigid& got, const Rigid& want, double limitMm = 1e-6)
+{
+	below(what, DistanceMm(got, want), limitMm);
+	below("  rotation (deg)", AngleDeg(got, want), 1e-5);
+}
+
+static void TestBaseStationLock()
+{
+	const Rigid moved = { Turn(1), Vector3d(0.05, 0.01, -0.02) };
+	const Rigid held = SomeCalibration * SomePose, jumped = SomeCalibration * moved * SomePose; // 48 mm and 1 degree apart
+	const protocol::SetUniverseLock on = { true, false, 0 }, calibrated = { true, false, 1 }, calibrating = { true, true, 0 };
+
+	section("Lock Base Stations: off");
+	{
+		Session s;
+		Stations room(s);
+		room.Frame(SomePose, 0);
+		room.believed[0] = moved * room.believed[0];
+		SamePlace("devices jump along when SteamVR moves a station (mm)", room.Frame(SomePose, 0), jumped);
+		expect(s.Status().lockState == 0, "status: off");
+	}
+
+	section("Lock Base Stations: on");
+	{
+		Session s;
+		Stations room(s);
+		s.driver->SetUniverseLock(on);
+		room.Frame(SomePose, 0);
+		expect(s.Status().lockState == 1, "status: nothing locked before a calibration");
+		s.driver->SetUniverseLock(calibrated);
+		SamePlace("a calibration doesn't move anything (mm)", room.Frame(SomePose, 0), held);
+		expect(s.Status().lockState == 2 && s.Status().lockBases == 2, "status: both stations locked");
+
+		room.believed[0] = moved * room.believed[0];
+		SamePlace("SteamVR moving a station doesn't move devices (mm)", room.Frame(SomePose, 0), held);
+		const protocol::DriverStatus st = s.Status();
+		expect(st.lockHeldJumps == 1 && std::fabs(st.lockLargestHeldM * 1000.0 - DistanceMm(jumped, held)) < 1e-6, "status: one jump held");
+		SamePlace("nor does being seen by the other station (mm)", room.Frame(SomePose, 1), held);
+		SamePlace("and back (mm)", room.Frame(SomePose, 0), held);
+		const Rigid elsewhere = { Turn(-60, 10, 0), Vector3d(-0.5, 0.9, 0.7) };
+		SamePlace("holds wherever the device goes (mm)", room.Frame(elsewhere, 0), SomeCalibration * elsewhere);
+		vr::DriverPose_t lost = room.Reported(SomePose, 0);
+		lost.poseIsValid = false;
+		SamePlace("and while a device isn't tracked (mm)", s.World(Controller, lost), held);
+		expect(room.stationsUntouched, "the stations' own poses are untouched");
+
+		s.driver->SetUniverseLock(calibrating);
+		SamePlace("paused while calibrating: devices jump along (mm)", room.Frame(SomePose, 0), jumped);
+		expect(s.Status().lockState == 3, "status: paused");
+		s.driver->SetUniverseLock(on);
+		SamePlace("the same reference after a calibration that wasn't saved (mm)", room.Frame(SomePose, 0), held);
+
+		qlhs::owner = alignment::Owner::Camera;
+		vr::DriverPose_t out = {}, want = room.Reported(SomePose, 0);
+		want.vecWorldFromDriverTranslation[1] += 10.0;
+		expect(s.Send(Controller, room.Reported(SomePose, 0), out) && Identical(out, want), "doesn't touch poses the cameras own");
+		qlhs::owner = alignment::Owner::SpaceSync;
+		room.Frame(SomePose, 0);
+		s.Calibrate(Controller, SomeCalibration);
+		SamePlace("holds again after they hand back (mm)", room.Frame(SomePose, 0), held);
+	}
+	{
+		Session s(Session::KeepFiles);
+		Stations room(s);
+		room.believed[0] = moved * room.believed[0];
+		s.driver->SetUniverseLock(on);
+		SamePlace("survives a SteamVR restart (mm)", room.Frame(SomePose, 0), held, 1e-3);
+		expect(s.Status().lockBases == 2, "status: both stations loaded");
+	}
+
+	section("Lock Base Stations: stations that disagreed at calibration");
+	{
+		Session s;
+		Stations room(s);
+		room.believed[1].t += Vector3d(0.04, 0.0, 0.0);
+		s.driver->SetUniverseLock(on);
+		room.Frame(SomePose, 0);
+		s.driver->SetUniverseLock(calibrated);
+		room.Frame(SomePose, 0);
+		Rigid previous = room.Frame(SomePose, 0);
+		double largestStep = 0.0;
+		for (int i = 0; i < 30; ++i)
+		{
+			const Rigid now = room.Frame(SomePose, 1);
+			largestStep = Worse(largestStep, DistanceMm(now, previous));
+			previous = now;
+		}
+		below("switching stations glides, largest step (mm)", largestStep, 6.0);
+		SamePlace("and ends where the other station puts it (mm)", previous, SomeCalibration * Rigid{ Quaterniond::Identity(), Vector3d(0.04, 0.0, 0.0) } * SomePose);
+		expect(std::fabs(s.Status().lockInconsistentM - 0.04) < 1e-6, "status: 4 cm inconsistent");
+	}
+}
+
 static void TestOverrideModeTrackerNeverSeen()
 {
 	section("override mode: a head tracker that was never seen");
@@ -662,12 +953,12 @@ static void TestOverrideMode()
 		{
 			play.Frame();
 			const Rigid truth = room.Calibrated(Room::Head(play.t));
-			worstMm = (std::max)(worstMm, DistanceMm(WorldOf(play.headOut), truth));
-			worstDeg = (std::max)(worstDeg, AngleDeg(WorldOf(play.headOut), truth));
+			worstMm = Worse(worstMm, DistanceMm(WorldOf(play.headOut), truth));
+			worstDeg = Worse(worstDeg, AngleDeg(WorldOf(play.headOut), truth));
 			Rigid tracker = room.Tracker(play.t);
 			const vr::HmdVector3d_t p = filter.update(ToVr(tracker.t));
 			tracker.t = Vector3d(p.v[0], p.v[1], p.v[2]);
-			worstFilteredMm = (std::max)(worstFilteredMm, DistanceMm(WorldOf(play.headOut), room.calibration * tracker * room.mount));
+			worstFilteredMm = Worse(worstFilteredMm, DistanceMm(WorldOf(play.headOut), room.calibration * tracker * room.mount));
 		}
 	};
 	run(5);
@@ -738,6 +1029,8 @@ int main()
 	TestOwners();
 	TestFollowMode();
 	TestFollowWithoutTracker();
+	TestStayAligned();
+	TestBaseStationLock();
 	TestOverrideMode();
 	TestOverrideModeTrackerNeverSeen();
 	TestSmoothing();
