@@ -65,6 +65,8 @@ namespace
 			}
 			if (!line.empty() && line.back() == '\r')
 				line.pop_back();
+			if (line == name)
+				return {}; // an empty value whose trailing space an editor trimmed
 			const std::string prefix = std::string(name) + ' ';
 			if (line.compare(0, prefix.size(), prefix) != 0)
 			{

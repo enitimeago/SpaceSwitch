@@ -108,6 +108,14 @@ int main()
 	for (char c : text) crlf += c == '\n' ? std::string("\r\n") : std::string(1, c);
 	expect(Reads(crlf, got), "survives a CRLF checkout");
 
+	std::string trimmed = text;
+	trimmed.replace(trimmed.find("tracker-model \n"), 15, "tracker-model\n");
+	expect(Reads(trimmed, got) && got.trackerModel.empty() && Text(got) == text, "survives trimmed trailing spaces");
+	trimmed = text;
+	trimmed.replace(trimmed.find("rms-error "), trimmed.find('\n', trimmed.find("rms-error ")) - trimmed.find("rms-error "), "rms-error");
+	CalibrationRecording ignored;
+	expect(!Reads(trimmed, ignored), "rejects a missing number");
+
 	CalibrationRecording untouched;
 	untouched.appVersion = "before";
 	expect(!Reads("", untouched), "rejects an empty file");
