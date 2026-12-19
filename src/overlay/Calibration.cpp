@@ -105,34 +105,12 @@ static std::string GetDeviceModelNumber(uint32_t id)
 	return std::string(model);
 }
 
-struct ModelScaleEntry
-{
-	const char *pattern;
-	double scale;
-};
-
-static const ModelScaleEntry ModelScales[] = {
-	{ "tundra tracker",           0.9969 	},  	// Tundra Tracker
-	{ "vive tracker 3.0 mv",      1.0034 	},  	// HTC Vive Tracker 3.0
-	{ "vive tracker mv",          1.00585 	}, 		// HTC Vive Tracker 1.0 / 2018
-};
-
 static double GetLighthouseModelScale(uint32_t id)
 {
 	if (id == vr::k_unTrackedDeviceIndexInvalid)
 		return 0.0;
 
-	std::string model = GetDeviceModelNumber(id);
-	std::transform(model.begin(), model.end(), model.begin(),
-		[](unsigned char c) { return (char)std::tolower(c); });
-
-	for (auto &entry : ModelScales)
-	{
-		if (model.find(entry.pattern) != std::string::npos)
-			return entry.scale;
-	}
-
-	return 0.0;
+	return TrackerModelScale(GetDeviceModelNumber(id));
 }
 
 static double AngularSpeedBetween(const Eigen::Matrix3d &cur, const Eigen::Matrix3d &prev, double dt)
@@ -856,8 +834,7 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
 
 		if (applyCalibration)
 		{
-			double known = GetLighthouseModelScale(id);
-			double deviceScale = ctx.calibratedScale * (known > 0.0 ? known : ctx.targetModelScale) / ctx.targetModelScale;
+			double deviceScale = DeviceScale(ctx.calibratedScale, GetLighthouseModelScale(id), ctx.targetModelScale);
 			protocol::Request req(protocol::RequestSetDeviceTransform);
 			req.setDeviceTransform = {
 				id,
@@ -1400,34 +1377,30 @@ void CalibrationTick(double time)
 		CalCtx.Log("\n");
 		recording.inputs = CurrentSolveInputs(ctx);
 
-		if (samples.size() < 40)
+		const SampleCheck check = CheckSamples(samples, coplanarRetries);
+		recording.droppedSamples += check.dropped;
+		switch (check.verdict)
 		{
+		case SampleCheck::Verdict::TooFewSamples:
 			FinishRecording(ctx, CalibrationRecording::Outcome::TooFewSamples);
 			CalCtx.Log("Not enough samples were collected, aborting calibration! Previous calibration restored.\n");
 			AbortAndRestoreProfile(ctx);
 			return;
-		}
-
-
-		double axisVariance = SecondAxisVariance(samples);
-		if (axisVariance < AxisVarianceThreshold)
+		case SampleCheck::Verdict::TooUniform:
+			FinishRecording(ctx, CalibrationRecording::Outcome::TooUniform);
+			CalCtx.Log("Not enough rotation variety after several attempts, aborting calibration! Previous calibration restored.\n");
+			AbortAndRestoreProfile(ctx);
+			return;
+		case SampleCheck::Verdict::Retry:
 		{
-			if (++coplanarRetries >= 10)
-			{
-				FinishRecording(ctx, CalibrationRecording::Outcome::TooUniform);
-				CalCtx.Log("Not enough rotation variety after several attempts, aborting calibration! Previous calibration restored.\n");
-				AbortAndRestoreProfile(ctx);
-				return;
-			}
-
 			char buf[256];
-			snprintf(buf, sizeof buf, "Head movement is too uniform (axis variance %.5f), tilt and turn your head in different directions! Collecting more samples...\n", axisVariance);
+			snprintf(buf, sizeof buf, "Head movement is too uniform (axis variance %.5f), tilt and turn your head in different directions! Collecting more samples...\n", check.axisVariance);
 			CalCtx.Log(buf);
-			recording.droppedSamples += samples.size() / 4;
-			samples.erase(samples.begin(), samples.begin() + samples.size() / 4);
 			return;
 		}
-		coplanarRetries = 0;
+		case SampleCheck::Verdict::Solve:
+			break;
+		}
 
 		const SolveResult result = SolveCalibration(samples, recording.inputs);
 		recording.result = result;

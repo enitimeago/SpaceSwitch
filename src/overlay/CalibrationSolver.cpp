@@ -4,6 +4,7 @@
 #include "CalibrationSolver.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <utility>
@@ -407,6 +408,71 @@ double SecondAxisVariance(const std::vector<Sample> &samples)
 
 	Eigen::SelfAdjointEigenSolver<Eigen::Matrix4d> solver(cov);
 	return solver.eigenvalues()(1);
+}
+
+namespace
+{
+	struct ModelScaleEntry
+	{
+		const char *pattern;
+		double scale;
+	};
+
+	const ModelScaleEntry ModelScales[] = {
+		{ "tundra tracker",           0.9969 	},  	// Tundra Tracker
+		{ "vive tracker 3.0 mv",      1.0034 	},  	// HTC Vive Tracker 3.0
+		{ "vive tracker mv",          1.00585 	}, 		// HTC Vive Tracker 1.0 / 2018
+	};
+}
+
+double TrackerModelScale(std::string model)
+{
+	std::transform(model.begin(), model.end(), model.begin(),
+		[](unsigned char c) { return (char)std::tolower(c); });
+
+	for (auto &entry : ModelScales)
+	{
+		if (model.find(entry.pattern) != std::string::npos)
+			return entry.scale;
+	}
+
+	return 0.0;
+}
+
+double DeviceScale(double calibratedScale, double knownModelScale, double targetModelScale)
+{
+	return calibratedScale * (knownModelScale > 0.0 ? knownModelScale : targetModelScale) / targetModelScale;
+}
+
+const size_t MinCalibrationSamples = 40;
+const int MaxCoplanarRetries = 10;
+
+SampleCheck CheckSamples(std::vector<Sample> &samples, int &retries)
+{
+	SampleCheck check;
+	if (samples.size() < MinCalibrationSamples)
+	{
+		check.verdict = SampleCheck::Verdict::TooFewSamples;
+		return check;
+	}
+
+	check.axisVariance = SecondAxisVariance(samples);
+	if (check.axisVariance < AxisVarianceThreshold)
+	{
+		if (++retries >= MaxCoplanarRetries)
+		{
+			check.verdict = SampleCheck::Verdict::TooUniform;
+			return check;
+		}
+
+		check.verdict = SampleCheck::Verdict::Retry;
+		check.dropped = samples.size() / 4;
+		samples.erase(samples.begin(), samples.begin() + check.dropped);
+		return check;
+	}
+
+	retries = 0;
+	return check;
 }
 
 Eigen::Vector3d ComputeRefToTargetOffset(const std::vector<Sample> &samples, const Eigen::Matrix3d &calRot, const Eigen::Vector3d &calTrans, double calScale)

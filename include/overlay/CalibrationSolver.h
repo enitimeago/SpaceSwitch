@@ -84,8 +84,35 @@ extern const double MinCalibratedScale, MaxCalibratedScale;
 // A solve with a higher RMS residual (metres) than this is rejected.
 extern const double MaxResidualError;
 
-// The whole solve, for samples that already passed the count and SecondAxisVariance checks. The rest of this
-// header is its steps.
+// Lighthouse tracker models whose reported distances are off by a known factor. Returns the factor for a model
+// number that contains one of the table's patterns (case ignored, first match wins), or 0 for any other model.
+double TrackerModelScale(std::string modelNumber);
+// The scale sent to the driver for a device in the calibrated tracking system: `calibratedScale`, corrected for
+// how the device's known model scale differs from that of the tracker the calibration was made with. A device of
+// unknown model (`knownModelScale` 0) gets `calibratedScale` as it is. `targetModelScale` must be above 0: an
+// unknown calibrated tracker is stored as 1.
+double DeviceScale(double calibratedScale, double knownModelScale, double targetModelScale);
+
+// What CalibrationTick does with the samples once the sequence time is up, before SolveCalibration.
+extern const size_t MinCalibrationSamples;
+extern const int MaxCoplanarRetries;
+struct SampleCheck
+{
+	enum class Verdict
+	{
+		Solve,          // enough samples with enough rotation variety
+		TooFewSamples,  // fewer than MinCalibrationSamples: give up
+		Retry,          // rotation too uniform: the oldest quarter was dropped, keep sampling
+		TooUniform,     // rotation too uniform MaxCoplanarRetries times in a row: give up
+	};
+	Verdict verdict = Verdict::Solve;
+	double axisVariance = 0.0;   // SecondAxisVariance, unless the verdict is TooFewSamples
+	size_t dropped = 0;          // samples taken off the front on Retry
+};
+// `retries` counts the uniform checks in a row; it is reset on Solve and left as it is on giving up.
+SampleCheck CheckSamples(std::vector<Sample> &samples, int &retries);
+
+// The whole solve, for samples that CheckSamples passed. The rest of this header is its steps.
 SolveResult SolveCalibration(std::vector<Sample> samples, const SolveInputs &inputs);
 
 Eigen::Matrix3d RotationFromEuler(const Eigen::Vector3d &degrees);   // z y x, as in SolveResult::rotation

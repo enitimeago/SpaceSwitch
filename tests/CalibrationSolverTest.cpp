@@ -291,6 +291,108 @@ int main()
 		expect(f < AxisVarianceThreshold, "yaw-only is rejected", f, AxisVarianceThreshold, 0);
 	}
 
+	std::printf("\n== sample checks before the solve (CheckSamples)\n");
+	{
+		using Verdict = SampleCheck::Verdict;
+		Truth flat;
+		flat.yawOnly = true;
+		const auto varied = Generate(still), uniform = Generate(flat);
+
+		std::vector<Sample> few(varied.begin(), varied.begin() + 39);
+		int retries = 3;
+		SampleCheck c = CheckSamples(few, retries);
+		expect(c.verdict == Verdict::TooFewSamples && few.size() == 39 && retries == 3,
+			"39 samples: too few, nothing changed", int(c.verdict), int(Verdict::TooFewSamples), 0);
+		few.assign(uniform.begin(), uniform.begin() + 40);
+		retries = 0;
+		c = CheckSamples(few, retries);
+		expect(c.verdict == Verdict::Retry, "40 samples: enough to be checked", int(c.verdict), int(Verdict::Retry), 0);
+
+		std::vector<Sample> s = varied;
+		retries = 3;
+		c = CheckSamples(s, retries);
+		expect(c.verdict == Verdict::Solve && s.size() == varied.size() && retries == 0, "varied: solve, retries reset",
+			int(c.verdict), int(Verdict::Solve), 0);
+		expect(c.axisVariance == SecondAxisVariance(s), "variance reported", c.axisVariance, SecondAxisVariance(s), 0);
+
+		s.assign(uniform.begin(), uniform.begin() + 100);
+		retries = 0;
+		c = CheckSamples(s, retries);
+		expect(c.verdict == Verdict::Retry && retries == 1, "uniform: retry", int(c.verdict), int(Verdict::Retry), 0);
+		expect(c.dropped == 25 && s.size() == 75 && s.front().time == uniform[25].time, "oldest quarter dropped",
+			double(c.dropped), 25, 0);
+		s.insert(s.end(), varied.begin(), varied.end());
+		c = CheckSamples(s, retries);
+		expect(c.verdict == Verdict::Solve && retries == 0, "varied movement after a retry: solve, retries reset",
+			int(c.verdict), int(Verdict::Solve), 0);
+
+		s.assign(uniform.begin(), uniform.begin() + 100);
+		retries = 9;
+		c = CheckSamples(s, retries);
+		expect(c.verdict == Verdict::TooUniform && retries == 10 && s.size() == 100 && c.dropped == 0,
+			"10th uniform check in a row: give up, nothing dropped", int(c.verdict), int(Verdict::TooUniform), 0);
+	}
+
+	// Known behaviour, documented here. CalibrationTick doesn't restart the sequence clock on a retry, so it
+	// checks again on its next tick, with one new sample and a quarter fewer old ones. At the overlay's real rate
+	// (one sample per tick, about 16 Hz) the user gets about half a second, not more sampling. FAST and SLOW
+	// (12 and 24 s) shrink below 40 samples first and say "Not enough samples"; only VERY_SLOW (36 s) lasts the
+	// 10 checks and says "Not enough rotation variety".
+	// This is a simulation: the loop below plays CalibrationTick's part. It pins what CheckSamples does on that
+	// schedule, not the schedule itself, which CalibrationTick decides and no test covers.
+	std::printf("\n== a uniform run at the real sample rate, ticks simulated (retries come one tick apart)\n");
+	struct Speed { double seconds; SampleCheck::Verdict ends; int retries; };
+	for (const Speed speed : { Speed{ 12.0, SampleCheck::Verdict::TooFewSamples, 6 },
+	                           Speed{ 24.0, SampleCheck::Verdict::TooFewSamples, 9 },
+	                           Speed{ 36.0, SampleCheck::Verdict::TooUniform, 10 } })
+	{
+		const double seconds = speed.seconds;
+		Truth flat;
+		flat.yawOnly = true;
+		flat.rate = 16.0;
+		flat.seconds = seconds + 5.0;
+		const auto all = Generate(flat);
+		const size_t first = size_t(flat.rate * seconds);
+		std::vector<Sample> s(all.begin(), all.begin() + first);
+		size_t next = first;
+		int retries = 0, ticks = 0;
+		SampleCheck c = CheckSamples(s, retries);
+		while (c.verdict == SampleCheck::Verdict::Retry && next < all.size())
+		{
+			s.push_back(all[next++]);
+			++ticks;
+			c = CheckSamples(s, retries);
+		}
+		char what[64];
+		std::snprintf(what, sizeof what, "%.0f s: ends as %s", seconds,
+			speed.ends == SampleCheck::Verdict::TooUniform ? "too uniform" : "too few samples");
+		expect(c.verdict == speed.ends, what, int(c.verdict), int(speed.ends), 0);
+		std::snprintf(what, sizeof what, "%.0f s: uniform checks", seconds);
+		near(what, retries, speed.retries, 0);
+		// One new sample per retry, and none after giving up.
+		std::snprintf(what, sizeof what, "%.0f s: extra samples taken", seconds);
+		near(what, ticks, c.verdict == SampleCheck::Verdict::TooUniform ? retries - 1 : retries, 0);
+	}
+
+	std::printf("\n== tracker model scales (ModelScales)\n");
+	{
+		near("\"Tundra Tracker\" (as recorded)", TrackerModelScale("Tundra Tracker"), 0.9969, 0);
+		near("\"VIVE Tracker 3.0 MV\"", TrackerModelScale("VIVE Tracker 3.0 MV"), 1.0034, 0);
+		near("\"Vive Tracker MV\"", TrackerModelScale("Vive Tracker MV"), 1.00585, 0);
+		near("case ignored, pattern anywhere", TrackerModelScale("XX TUNDRA TRACKER v2"), 0.9969, 0);
+		near("\"VIVE Tracker Pro MV\": no match", TrackerModelScale("VIVE Tracker Pro MV"), 0.0, 0);
+		near("\"Knuckles Right\": no match", TrackerModelScale("Knuckles Right"), 0.0, 0);
+		near("empty: no match", TrackerModelScale(""), 0.0, 0);
+
+		// Calibrated with a Tundra: other Tundras and unknown models get the calibrated scale, a Vive Tracker 3.0
+		// gets it corrected by the ratio of the two model scales.
+		near("same model as the calibrated tracker", DeviceScale(1.002, 0.9969, 0.9969), 1.002, 1e-15);
+		near("unknown model", DeviceScale(1.002, 0.0, 0.9969), 1.002, 1e-15);
+		near("other known model", DeviceScale(1.002, 1.0034, 0.9969), 1.002 * 1.0034 / 0.9969, 1e-15);
+		// An unknown calibrated tracker is stored as 1 (SolveInputs, Configuration.cpp), never 0.
+		near("calibrated with an unknown model, known device", DeviceScale(1.002, 0.9969, 1.0), 1.002 * 0.9969, 1e-15);
+	}
+
 	std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
 	return failures ? 1 : 0;
 }

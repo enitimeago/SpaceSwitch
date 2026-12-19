@@ -46,10 +46,11 @@ static void Replay(const char* path)
 	}
 
 	const std::vector<Sample> samples(r.samples.begin() + r.droppedSamples, r.samples.end());
-	const double variance = SecondAxisVariance(samples);
-	if (samples.size() < 40 || variance < AxisVarianceThreshold)
+	std::vector<Sample> checked = samples;
+	int retries = 0;
+	if (CheckSamples(checked, retries).verdict != SampleCheck::Verdict::Solve)
 	{
-		std::printf("  DIFF would now be rejected before the solve (%zu samples, axis variance %.5f)\n", samples.size(), variance);
+		std::printf("  DIFF would now be rejected before the solve (%zu samples, axis variance %.5f)\n", samples.size(), SecondAxisVariance(samples));
 		same = false;
 		return;
 	}
