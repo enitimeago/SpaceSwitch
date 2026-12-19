@@ -25,8 +25,8 @@ struct CalibrationContext
 	CalibrationState state = CalibrationState::None;
 	uint32_t targetID;
 
-	Eigen::Vector3d calibratedRotation;
-	Eigen::Vector3d calibratedTranslation;
+	Eigen::Vector3d calibratedRotation = Eigen::Vector3d::Zero();
+	Eigen::Vector3d calibratedTranslation = Eigen::Vector3d::Zero();
 	double calibratedScale = 1.0;
 	double targetModelScale = 1.0;
 	double hmdScale = 1.0;
@@ -122,8 +122,8 @@ struct CalibrationContext
 		chaperone.playSpaceSize = vr::HmdVector2_t();
 		chaperone.valid = false;
 
-		calibratedRotation = Eigen::Vector3d();
-		calibratedTranslation = Eigen::Vector3d();
+		calibratedRotation = Eigen::Vector3d::Zero();
+		calibratedTranslation = Eigen::Vector3d::Zero();
 		calibratedScale = 1.0;
 		targetModelScale = 1.0;
 		hmdScale = 1.0;

@@ -123,8 +123,6 @@ static CalibrationContext Context(const std::string &activeHeadset)
 {
 	CalibrationContext ctx;
 	ctx.Clear();
-	ctx.calibratedRotation.setZero();
-	ctx.calibratedTranslation.setZero();
 	ctx.activeHeadset = activeHeadset;
 	return ctx;
 }
@@ -662,6 +660,14 @@ static void BrokenProfiles()
 static void Bookkeeping()
 {
 	std::printf("\n== per-headset entries on save\n");
+	{
+		CalibrationContext fresh;
+		check(fresh.calibratedRotation.isZero(0) && fresh.calibratedTranslation.isZero(0), "a new context: no rotation or translation");
+		fresh.calibratedRotation.setConstant(7);
+		fresh.calibratedTranslation.setConstant(7);
+		fresh.Clear();
+		check(fresh.calibratedRotation.isZero(0) && fresh.calibratedTranslation.isZero(0), "Clear(): rotation and translation zeroed");
+	}
 	FakeRegistry reg;
 	auto a = Minimal("A");
 	a["hmd_model"] = picojson::value("Headset A");
@@ -716,6 +722,9 @@ static void Bookkeeping()
 			equal("  first: A again", Str(saved[0], "hmd_serial"), "A");
 			check(saved[0].at("alignment_only").get<bool>(), "  as alignment only");
 			check(saved[0].at("validProfile").is<bool>() && !saved[0].at("validProfile").get<bool>(), "  not calibrated");
+			// Clear() zeroes the calibration, so no leftover memory is saved with it.
+			for (const char *k : { "roll", "yaw", "pitch", "x", "y", "z" })
+				equal(std::string("  ") + k + " zeroed", Num(saved[0], k), 0);
 		}
 		auto list = store.List();
 		equal("  listed", (double)list.size(), 3);
