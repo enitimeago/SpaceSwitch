@@ -1,0 +1,2 @@
+# Kept byte for byte as picojson writes them, LF included.
+*.json -text

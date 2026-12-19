@@ -1,0 +1,51 @@
+[
+  {
+    "allowSameSpaceCal": false,
+    "bsManagement": true,
+    "calibratedNoTracker": false,
+    "calibration_speed": 0,
+    "continuousSync": false,
+    "disableVoice": true,
+    "driftFilter": {
+      "beta": 1.3,
+      "dCutoff": 0.59999999999999998,
+      "minCutoff": 3
+    },
+    "dynPower": false,
+    "dynPowerMode": 0,
+    "eAngVel": false,
+    "fallbackSlam": true,
+    "followSlam": true,
+    "headFilter": {
+      "beta": 0.80000000000000004,
+      "dCutoff": 1,
+      "minCutoff": 5
+    },
+    "headFilterEnabled": false,
+    "hideHeadTracker": true,
+    "hmdScale": 1,
+    "hmd_serial": "",
+    "language": 2,
+    "latencyComp": 40,
+    "lhSmoothing": 0,
+    "lockBaseStations": false,
+    "mountRefined": false,
+    "noHeadTracker": false,
+    "pitch": 0,
+    "predictionTime": 1,
+    "roll": 0,
+    "scale": 1,
+    "stayAligned": false,
+    "targetModelScale": 1,
+    "target_tracking_system": "",
+    "tiltFingerprint": "",
+    "tiltHistory": [],
+    "tracker_serial": "",
+    "uiScale": 1.5,
+    "validProfile": false,
+    "x": 0,
+    "y": 0,
+    "yaw": 0,
+    "z": 0
+  }
+]
