@@ -33,7 +33,9 @@ Upstream is `https://github.com/shinyflvre/OpenVR-SpaceSync`, branch `master`. A
 3. For vendored files, take upstream's version with `git checkout <upstream commit> -- <files>`.
    Then check that all vendored files still match upstream exactly:
    `git diff --exit-code <vendored at> HEAD -- <files>` must print nothing, where `<vendored at>` is
-   the commit in the log's "Vendored at" column.
+   the commit in the log's "Vendored at" column. Then run `driver_math_test`, which pins what these
+   files do on synthetic motion. A failure there means upstream changed behaviour: check that the
+   change is intended before updating the expected values, and say so in the log row.
 4. For ported code, the checks that used to follow a merge still apply:
    - `python tests/brand_check.py`. It fails if ported code brings a SpaceSync identifier (a
      registry value, log file, pipe, event name, exe or DLL name), or if a packaging file

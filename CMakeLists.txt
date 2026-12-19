@@ -199,6 +199,11 @@ target_include_directories(driver_ipc_test PRIVATE . include/driver include/shar
 target_link_libraries(driver_ipc_test PRIVATE OpenVR::Driver Eigen)
 target_compile_definitions(driver_ipc_test PRIVATE _HAS_DEPRECATED_NEGATORS=1 _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS)
 
+add_executable(driver_math_test tests/DriverMathTest.cpp src/driver/KalmanFilter.cpp)
+target_compile_features(driver_math_test PRIVATE cxx_std_20)
+target_include_directories(driver_math_test PRIVATE include/driver include/shared)
+target_link_libraries(driver_math_test PRIVATE OpenVR::Driver)
+
 add_executable(calibration_solver_test tests/CalibrationSolverTest.cpp src/overlay/CalibrationSolver.cpp)
 target_include_directories(calibration_solver_test PRIVATE include/overlay)
 target_link_libraries(calibration_solver_test PRIVATE Eigen)

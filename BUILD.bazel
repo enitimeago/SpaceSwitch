@@ -302,6 +302,20 @@ cc_test(
     ],
 )
 
+# SpaceSync's vendored driver math, on synthetic motion.
+cc_test(
+    name = "driver_math_test",
+    srcs = [
+        "src/driver/KalmanFilter.cpp",
+        "tests/DriverMathTest.cpp",
+    ],
+    copts = CXX20,
+    deps = [
+        ":driver_headers",
+        "//3rdparty:openvr_driver",
+    ],
+)
+
 cc_test(
     name = "qlhs_ownership_test",
     copts = CXX20,
