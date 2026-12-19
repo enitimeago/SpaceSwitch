@@ -252,6 +252,7 @@ cc_test(
     srcs = [
         "src/driver/KalmanFilter.cpp",
         "tests/DriverPosePathTest.cpp",
+        "tests/FakeDriverHost.h",
     ],
     copts = CXX20,
     linkopts = [
