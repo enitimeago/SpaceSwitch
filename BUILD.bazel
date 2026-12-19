@@ -91,6 +91,27 @@ cc_library(
     ],
 )
 
+# Saved profiles and their import from upstream, with the registry passed in (Configuration.cpp gives
+# it the real one).
+cc_library(
+    name = "profile_store",
+    srcs = ["src/overlay/ProfileStore.cpp"],
+    hdrs = ["include/overlay/ProfileStore.h"],
+    copts = CXX20,
+    includes = ["include/overlay"],
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = [
+        ":overlay_headers",
+        "//3rdparty:eigen",
+        "//3rdparty:openvr_driver",
+        "//3rdparty:picojson",
+    ],
+)
+
 cc_binary(
     name = "SpaceSwitch",
     srcs = [
@@ -150,6 +171,7 @@ cc_binary(
         ":calibration_solver",
         ":imgui_impl_openvr",
         ":overlay_headers",
+        ":profile_store",
         "//3rdparty:eigen",
         "//3rdparty:imgui",
         "//3rdparty:openvr_api",
@@ -218,6 +240,24 @@ cc_test(
     ],
     deps = [
         ":calibration_recording",
+        "//3rdparty:eigen",
+    ],
+)
+
+# ProfileStore on a fake registry, with the saved profiles in tests/profiles.
+cc_test(
+    name = "profile_import_test",
+    srcs = ["tests/ProfileImportTest.cpp"],
+    args = ["$(rootpath tests/profiles/README.md)"],
+    copts = CXX20,
+    data = glob(["tests/profiles/*"]),
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = [
+        ":profile_store",
         "//3rdparty:eigen",
     ],
 )

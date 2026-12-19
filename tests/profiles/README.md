@@ -2,8 +2,8 @@
 
 SpaceSwitch imports profiles from the `Config` value under `HKCU\Software\Classes\Local Settings\`
 `Software\SpaceSync` (upstream, and this fork before `5b0df6e`) and `Software\OpenVR-SpaceOverride`,
-until it saves its own (`Configuration.cpp`, `ReadRegistryKey`). These files are what those versions
-store in `Config`, for testing that import.
+until it saves its own (`ProfileStore::ReadConfig`). These files are what those versions store in
+`Config`, for testing that import in `profile_import_test`.
 
 Each file is formatted as picojson's `serialize(true)` writes it: keys in byte order, two-space
 indent, numbers as `%.17g` (whole numbers as `%.f`), `/` escaped, newline at the end. So each one is

@@ -5,7 +5,8 @@ QuestLHSync as a bolt-on. This is the target structure; "Not there yet" below li
 still differs:
 
 - **Host:** SteamVR driver provider, hooks, IPC (`Protocol.h`), headset identity, profiles
-  (`Configuration.cpp`) and pose ownership arbitration (`AlignmentOwnership.h`).
+  (`ProfileStore.cpp`, on the registry through `Configuration.cpp`) and pose ownership
+  arbitration (`AlignmentOwnership.h`).
 - **Engines:**
   - *Lighthouse calibration* derived from SpaceSync: vendored driver math plus a SpaceSwitch-owned
     overlay calibration solver (`CalibrationSolver.{h,cpp}`) and pipeline. See

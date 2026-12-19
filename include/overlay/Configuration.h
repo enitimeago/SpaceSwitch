@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Calibration.h"
+#include "ProfileStore.h"
 
 #include <string>
 #include <vector>
@@ -15,13 +16,6 @@
 void LoadProfile(CalibrationContext &ctx);
 // Shared settings, plus ctx's profile when valid. Invalid (removed) drops ctx.activeHeadset's profile.
 void SaveProfile(CalibrationContext &ctx);
-
-struct HeadsetProfileInfo
-{
-	std::string serial;
-	std::string model;
-	std::string system;
-};
 
 std::vector<HeadsetProfileInfo> ListHeadsetProfiles();
 // Loads only the per-headset part of another headset's profile into ctx.

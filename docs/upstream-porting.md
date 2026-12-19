@@ -46,9 +46,10 @@ Upstream is `https://github.com/shinyflvre/OpenVR-SpaceSync`, branch `master`. A
      `UPSTREAM_*` entries in `Brand.h` and `UPSTREAM_APP_NAME` in `dev-resources/installer.nsi`.
      Users may still have upstream installed: the imports (profiles, lock file), the runtime
      stand-down, the overlay check and the uninstall offer all find it through those names.
-   - If upstream changed its profile format, check that `Configuration.cpp` still reads both
+   - If upstream changed its profile format, check that `ProfileStore.cpp` still reads both
      SpaceSwitch's and upstream's. Unreadable imported data is dropped (the user recalibrates once);
-     it is never written back.
+     it is never written back. Add a file for the new format to `tests/profiles` (see its README)
+     and cover it in `profile_import_test`.
    - Upstream's `protocol::Version` no longer matters, because SpaceSwitch's overlay and driver only
      talk to each other. Bump SpaceSwitch's own `Version` whenever its protocol changes, and keep
      the handshake layout `static_assert` in `Protocol.h`.

@@ -63,6 +63,7 @@ add_executable(SpaceSync
     "src/overlay/CalibrationSolver.cpp"
     "src/overlay/CalibrationRecording.cpp"
     "src/overlay/Configuration.cpp"
+    "src/overlay/ProfileStore.cpp"
     "src/overlay/IPCClient.cpp"
     "src/overlay/UserInterface.cpp"
     "src/overlay/Theme.cpp"
@@ -214,6 +215,13 @@ target_compile_features(calibration_recording_test PRIVATE cxx_std_20)
 target_include_directories(calibration_recording_test PRIVATE include/overlay)
 target_link_libraries(calibration_recording_test PRIVATE Eigen)
 target_compile_definitions(calibration_recording_test PRIVATE _HAS_DEPRECATED_NEGATORS=1 _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS)
+
+# profile_import_test <tests/profiles>
+add_executable(profile_import_test tests/ProfileImportTest.cpp src/overlay/ProfileStore.cpp)
+target_compile_features(profile_import_test PRIVATE cxx_std_20)
+target_include_directories(profile_import_test PRIVATE include/overlay include/shared)
+target_link_libraries(profile_import_test PRIVATE OpenVR::Driver Eigen PicoJSON)
+target_compile_definitions(profile_import_test PRIVATE _HAS_DEPRECATED_NEGATORS=1 _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS)
 
 add_executable(calibration_replay tests/CalibrationReplay.cpp src/overlay/CalibrationRecording.cpp src/overlay/CalibrationSolver.cpp)
 target_compile_features(calibration_replay PRIVATE cxx_std_20)
