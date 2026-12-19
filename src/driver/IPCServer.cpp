@@ -50,6 +50,7 @@ void IPCServer::HandleRequest(const protocol::Request &request, protocol::Respon
 
 	default:
 		LOG("Invalid IPC request: %d", request.type);
+		response = protocol::Response(protocol::ResponseInvalid); // not the previous request's answer
 		break;
 	}
 }
@@ -61,6 +62,21 @@ IPCServer::~IPCServer()
 
 void IPCServer::Run()
 {
+	// Everything Stop() relies on is set up before the thread starts, so the driver can be unloaded at any
+	// time: had the thread not set it yet, Stop() would skip the join and the joinable thread would terminate.
+	// Two events: connectEvent belongs to the pending ConnectNamedPipe, so only its completion may set it.
+	connectEvent = CreateEvent(0, TRUE, FALSE, 0);
+	stopEvent = CreateEvent(0, TRUE, FALSE, 0);
+	if (!connectEvent || !stopEvent)
+	{
+		LOG("CreateEvent failed in IPCServer::Run. Error: %d", GetLastError());
+		if (connectEvent) CloseHandle(connectEvent);
+		if (stopEvent) CloseHandle(stopEvent);
+		connectEvent = stopEvent = nullptr;
+		return;
+	}
+	stop = false;
+	running = true;
 	mainThread = std::thread(RunThread, this);
 }
 
@@ -71,15 +87,18 @@ void IPCServer::Stop()
 		return;
 
 	stop = true;
-	SetEvent(connectEvent);
+	SetEvent(stopEvent);
 	mainThread.join();
 	running = false;
+	CloseHandle(connectEvent);
+	CloseHandle(stopEvent);
+	connectEvent = stopEvent = nullptr;
 	TRACE("IPCServer::Stop() finished");
 }
 
 IPCServer::PipeInstance *IPCServer::CreatePipeInstance(HANDLE pipe)
 {
-	auto pipeInst = new PipeInstance;
+	auto pipeInst = new PipeInstance(); // zeroed: ReadFileEx refuses an OVERLAPPED with a stray offset
 	pipeInst->pipe = pipe;
 	pipeInst->server = this;
 	pipes.insert(pipeInst);
@@ -96,31 +115,23 @@ void IPCServer::ClosePipeInstance(PipeInstance *pipeInst)
 
 void IPCServer::RunThread(IPCServer *_this)
 {
-	_this->running = true;
-	LPCTSTR pipeName = TEXT(SPACESYNC_PIPE_NAME);
-
-	HANDLE connectEvent = _this->connectEvent = CreateEvent(0, TRUE, TRUE, 0);
-	if (!connectEvent)
-	{
-		LOG("CreateEvent failed in RunThread. Error: %d", GetLastError());
-		return;
-	}
-
-	OVERLAPPED connectOverlap;
-	connectOverlap.hEvent = connectEvent;
+	OVERLAPPED connectOverlap = {};
+	connectOverlap.hEvent = _this->connectEvent;
+	const HANDLE events[] = { _this->connectEvent, _this->stopEvent };
 
 	HANDLE nextPipe;
 	BOOL connectPending = CreateAndConnectInstance(&connectOverlap, nextPipe);
 
+	// Errors leave the loop too, so that everything below is cleaned up.
 	while (!_this->stop)
 	{
-		DWORD wait = WaitForSingleObjectEx(connectEvent, INFINITE, TRUE);
+		DWORD wait = WaitForMultipleObjectsEx(2, events, FALSE, INFINITE, TRUE);
 
-		if (_this->stop)
+		if (_this->stop || wait == WAIT_OBJECT_0 + 1)
 		{
 			break;
 		}
-		else if (wait == 0)
+		else if (wait == WAIT_OBJECT_0)
 		{
 			// When connectPending is false, the last call to CreateAndConnectInstance
 			// picked up a connected client and triggered this event, so we can simply
@@ -134,7 +145,7 @@ void IPCServer::RunThread(IPCServer *_this)
 				if (!success)
 				{
 					LOG("GetOverlappedResult failed in RunThread. Error: %d", GetLastError());
-					return;
+					break;
 				}
 			}
 
@@ -147,16 +158,44 @@ void IPCServer::RunThread(IPCServer *_this)
 		}
 		else if (wait != WAIT_IO_COMPLETION)
 		{
-			printf("WaitForSingleObjectEx failed in RunThread. Error %d", GetLastError());
-			return;
+			LOG("WaitForMultipleObjectsEx failed in RunThread. Error %d", GetLastError());
+			break;
 		}
 	}
 
-	for (auto &pipeInst : _this->pipes)
+	// Stop listening, or a client connecting later would wait for an answer that never comes. The connect is
+	// cancelled and waited for first, as connectOverlap lives on this stack. Only the connect sets its event,
+	// so the wait lasts until the connect has finished with connectOverlap.
+	if (nextPipe != INVALID_HANDLE_VALUE)
 	{
-		_this->ClosePipeInstance(pipeInst);
+		if (connectPending)
+		{
+			DWORD unused;
+			CancelIoEx(nextPipe, &connectOverlap);
+			GetOverlappedResult(nextPipe, &connectOverlap, &unused, TRUE);
+		}
+		CloseHandle(nextPipe);
 	}
-	_this->pipes.clear();
+
+	// Each client has a read or write in flight, whose completion routine closes the client now that stop is
+	// set. Cancel them and let those routines run here, so that nothing completes into a deleted PipeInstance.
+	for (PipeInstance *pipeInst : _this->pipes)
+	{
+		CancelIoEx(pipeInst->pipe, &pipeInst->overlap);
+	}
+	const ULONGLONG giveUp = GetTickCount64() + 2000;
+	while (!_this->pipes.empty() && GetTickCount64() < giveUp)
+	{
+		SleepEx(100, TRUE);
+	}
+	if (!_this->pipes.empty())
+	{
+		LOG("IPC clients still busy after 2 s, closing %d anyway", (int) _this->pipes.size());
+		while (!_this->pipes.empty())
+		{
+			_this->ClosePipeInstance(*_this->pipes.begin()); // erases it from pipes
+		}
+	}
 }
 
 BOOL IPCServer::CreateAndConnectInstance(LPOVERLAPPED overlap, HANDLE &pipe)
@@ -202,16 +241,33 @@ void IPCServer::CompletedReadCallback(DWORD err, DWORD bytesRead, LPOVERLAPPED o
 	PipeInstance *pipeInst = (PipeInstance *) overlap;
 	BOOL success = FALSE;
 
+	// Shutting down: close the client rather than answer it or start another read (RunThread waits for this).
+	if (pipeInst->server->stop)
+	{
+		pipeInst->server->ClosePipeInstance(pipeInst);
+		return;
+	}
+
+	// A message longer than the buffer completes without an error: only the overlapped result says so.
+	DWORD unused;
+	if (err == 0 && !GetOverlappedResult(pipeInst->pipe, overlap, &unused, FALSE) && GetLastError() == ERROR_MORE_DATA)
+	{
+		LOG("IPC message longer than %d bytes, disconnecting the client", (int) sizeof pipeInst->message);
+		pipeInst->server->ClosePipeInstance(pipeInst);
+		return;
+	}
+
 	if (err == 0 && bytesRead > 0)
 	{
-		// The handshake may be just its type (newer overlays send only that, so any driver can answer it).
-		// Every other request must be a whole Request: a shorter one would be read from a buffer still
-		// holding the previous request's bytes. Only a same-version overlay with another layout sends one.
+		// The handshake may be just its type (newer overlays send only that, so any driver can answer it), or
+		// longer (older overlays send a whole Request of their own size). Every other request must be a whole
+		// Request: a shorter one would be read from a buffer still holding the previous request's bytes, and a
+		// longer one has another layout. Only an overlay with another layout under the same version sends one.
 		const bool whole = bytesRead == sizeof protocol::Request;
-		const bool handshake = bytesRead >= sizeof pipeInst->request.type && pipeInst->request.type == protocol::RequestHandshake;
+		const bool handshake = bytesRead >= sizeof pipeInst->message.request.type && pipeInst->message.request.type == protocol::RequestHandshake;
 		if (whole || handshake)
 		{
-			pipeInst->server->HandleRequest(pipeInst->request, pipeInst->response);
+			pipeInst->server->HandleRequest(pipeInst->message.request, pipeInst->response);
 		}
 		else
 		{
@@ -251,12 +307,19 @@ void IPCServer::CompletedWriteCallback(DWORD err, DWORD bytesWritten, LPOVERLAPP
 	PipeInstance *pipeInst = (PipeInstance *) overlap;
 	BOOL success = FALSE;
 
+	// Shutting down: see CompletedReadCallback.
+	if (pipeInst->server->stop)
+	{
+		pipeInst->server->ClosePipeInstance(pipeInst);
+		return;
+	}
+
 	if (err == 0 && bytesWritten == sizeof protocol::Response)
 	{
 		success = ReadFileEx(
 			pipeInst->pipe,
-			&pipeInst->request,
-			sizeof protocol::Request,
+			pipeInst->message.bytes,
+			sizeof pipeInst->message.bytes,
 			overlap,
 			(LPOVERLAPPED_COMPLETION_ROUTINE) CompletedReadCallback
 		);

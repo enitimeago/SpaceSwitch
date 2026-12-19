@@ -239,10 +239,14 @@ cc_binary(
     ],
 )
 
-# The test includes the provider's source, to replace its clock and folders.
+# The tests include the provider's source, to replace its clock and folders, and the
+# pipe server's, to run it on a pipe of its own.
 cc_library(
     name = "provider_source",
-    textual_hdrs = ["src/driver/ServerTrackedDeviceProvider.cpp"],
+    textual_hdrs = [
+        "src/driver/IPCServer.cpp",
+        "src/driver/ServerTrackedDeviceProvider.cpp",
+    ],
     deps = [":driver_headers"],
 )
 
@@ -252,6 +256,32 @@ cc_test(
     srcs = [
         "src/driver/KalmanFilter.cpp",
         "tests/DriverPosePathTest.cpp",
+        "tests/FakeDriverHost.h",
+    ],
+    copts = CXX20,
+    linkopts = [
+        "ole32.lib",
+        "shell32.lib",
+    ],
+    # The vendored Eigen predates C++20, see the same defines on :SpaceSwitch.
+    local_defines = [
+        "_HAS_DEPRECATED_NEGATORS=1",
+        "_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS",
+    ],
+    deps = [
+        ":driver_headers",
+        ":provider_source",
+        "//3rdparty:eigen",
+        "//3rdparty:openvr_driver",
+    ],
+)
+
+# The driver's end of the pipe, with raw messages.
+cc_test(
+    name = "driver_ipc_test",
+    srcs = [
+        "src/driver/KalmanFilter.cpp",
+        "tests/DriverIPCTest.cpp",
         "tests/FakeDriverHost.h",
     ],
     copts = CXX20,

@@ -26,8 +26,9 @@ struct FakeDriver
 	DWORD statusReply;     // after the handshake, answer one request with this many bytes; 0: don't
 };
 
-// Serves one connection the way IPCServer does: reads into a requestBuffer-sized buffer, drops the pipe on
-// any read error (ERROR_MORE_DATA included), and replies with whole messages of the driver's sizes.
+// Serves one connection like a driver of that version: reads into a requestBuffer-sized buffer and replies with
+// whole messages of the driver's sizes. It drops the pipe on any read error, ERROR_MORE_DATA included, so an
+// overlay sending more than that driver's Request fails here. Real drivers differ there (DriverIPCTest.cpp).
 static void Serve(const std::string& pipeName, const FakeDriver& d, HANDLE ready)
 {
 	HANDLE pipe = CreateNamedPipeA(pipeName.c_str(), PIPE_ACCESS_DUPLEX,

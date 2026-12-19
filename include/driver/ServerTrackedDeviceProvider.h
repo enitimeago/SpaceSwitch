@@ -54,6 +54,9 @@ public:
 	////// End vr::IServerTrackedDeviceProvider functions
 
 	ServerTrackedDeviceProvider() : server(this) { }
+	// SteamVR calls Cleanup() first. Without it, the pipe thread must still stop before the members it uses
+	// go, and most are declared after server, so destroyed before it.
+	~ServerTrackedDeviceProvider() { server.Stop(); }
 	void SetDeviceTransform(const protocol::SetDeviceTransform &newTransform);
 	void SetHmdTracker(const protocol::SetHmdTracker &cmd);
 	void SetSlamSync(const protocol::SetSlamSync &cmd);

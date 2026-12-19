@@ -192,6 +192,13 @@ target_include_directories(driver_pose_path_test PRIVATE . include/driver includ
 target_link_libraries(driver_pose_path_test PRIVATE OpenVR::Driver Eigen)
 target_compile_definitions(driver_pose_path_test PRIVATE _HAS_DEPRECATED_NEGATORS=1 _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS)
 
+# Includes the provider's and the pipe server's source, to run the server on a pipe of its own.
+add_executable(driver_ipc_test tests/DriverIPCTest.cpp src/driver/KalmanFilter.cpp)
+target_compile_features(driver_ipc_test PRIVATE cxx_std_20)
+target_include_directories(driver_ipc_test PRIVATE . include/driver include/shared)
+target_link_libraries(driver_ipc_test PRIVATE OpenVR::Driver Eigen)
+target_compile_definitions(driver_ipc_test PRIVATE _HAS_DEPRECATED_NEGATORS=1 _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS)
+
 add_executable(calibration_solver_test tests/CalibrationSolverTest.cpp src/overlay/CalibrationSolver.cpp)
 target_include_directories(calibration_solver_test PRIVATE include/overlay)
 target_link_libraries(calibration_solver_test PRIVATE Eigen)

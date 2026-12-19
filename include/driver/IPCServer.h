@@ -4,6 +4,7 @@
 
 #include "Protocol.h"
 
+#include <atomic>
 #include <thread>
 #include <set>
 #include <mutex>
@@ -27,11 +28,17 @@ private:
 
 	struct PipeInstance
 	{
-		OVERLAPPED overlap; // Used by the API
+		OVERLAPPED overlap = {}; // Used by the API. First, as callbacks get it as the PipeInstance.
 		HANDLE pipe;
 		IPCServer *server;
 
-		protocol::Request request;
+		// Larger than any Request, so that a longer one arrives whole and can be refused (CompletedReadCallback).
+		union Message
+		{
+			Message() : request() { }
+			protocol::Request request;
+			char bytes[4096];
+		} message;
 		protocol::Response response;
 	};
 
@@ -45,11 +52,12 @@ private:
 
 	std::thread mainThread;
 
-	bool running = false;
-	bool stop = false;
+	bool running = false;           // only Run() and Stop() touch it
+	std::atomic<bool> stop = false; // read by the thread
 
 	std::set<PipeInstance *> pipes;
-	HANDLE connectEvent;
+	HANDLE connectEvent = nullptr; // set only by the pending connect
+	HANDLE stopEvent = nullptr;
 
 	ServerTrackedDeviceProvider *driver;
 };
