@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 static double QpcSeconds(const LARGE_INTEGER& t)
 {
@@ -485,7 +486,8 @@ bool ServerTrackedDeviceProvider::ObserveHeadset() {
 void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
  ObserveHeadset();
- if (policy.serial[255] != 0 || !headsetIdentity.Accepts(policy.serial)) return;
+ // Any NUL ends the serial: debug builds of strncpy_s fill the rest of the buffer with 0xFE.
+ if (!std::memchr(policy.serial, 0, sizeof policy.serial) || !headsetIdentity.Accepts(policy.serial)) return;
  if ((unsigned)policy.method > 2) return;
  qlhs::SetMethod(static_cast<alignment::Method>(policy.method));
  headsetIdentity.pending = false;

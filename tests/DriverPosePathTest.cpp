@@ -437,6 +437,20 @@ static void TestOwners()
 		expect(s.Untouched(Controller, in), "dropped too if the new policy arrives before the first pose");
 	}
 
+	section("a policy's serial ends at its first NUL");
+	{
+		Session s;
+		protocol::AlignmentPolicy policy{};
+		policy.method = protocol::AlignmentMethod::Cameras;
+		std::memset(policy.serial, 'X', sizeof policy.serial);
+		s.driver->SetAlignmentPolicy(policy);
+		expect(qlhs::method == alignment::Method::Automatic, "one with no NUL is refused");
+		std::memset(policy.serial, 0xFE, sizeof policy.serial); // what debug builds of strncpy_s leave after the NUL
+		std::memcpy(policy.serial, "HEADSET-A", sizeof "HEADSET-A");
+		s.driver->SetAlignmentPolicy(policy);
+		expect(qlhs::method == alignment::Method::Cameras, "one with filler after the NUL is accepted");
+	}
+
 	section("after shutdown poses pass through untouched");
 	{
 		Session s;
