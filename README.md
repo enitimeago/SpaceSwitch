@@ -182,17 +182,17 @@ If the result feels off, choose a slower calibration speed in Settings and run i
 
 ## Building
 
-You need Visual Studio with the C++ workload (brings CMake and Ninja), the Vulkan SDK, and NSIS. Then:
+You need Bazelisk (`winget install Bazel.Bazelisk`), Visual Studio with the C++ workload, the Vulkan SDK, and NSIS. Then:
 
 ```
-build.bat            configure, build, copy, make the installer
+build.bat            build, run the tests, copy, make the installer
 
-build.bat nopack     build and copy only
+build.bat nopack     build, run the tests and copy only
 
-build.bat clean      wipe the build folder first
+build.bat notest     skip the tests
 ```
 
-The installer lands in `dev-resources\SpaceSwitch_Installer.exe`. Git submodules are pulled automatically if they are missing.
+`bazelisk test //...` runs the tests alone. The installer lands in `dev-resources\SpaceSwitch_Installer.exe`. Git submodules are pulled automatically if they are missing.
 
 The camera engine is linked statically into the driver; no QuestLHSync.exe, standalone QuestLHSync installer, test or tool executable is shipped. See [Updating QuestLHSync](docs/questlhsync-updates.md) for subtree maintenance and embedded-patch checks.
 

@@ -55,7 +55,7 @@ Upstream is `https://github.com/shinyflvre/OpenVR-SpaceSync`, branch `master`. A
      the handshake layout `static_assert` in `Protocol.h`.
    - Ported driver code that touches poses must respect the ownership invariant (`docs/architecture.md`):
      the host selects one owner per pose, and only that owner's alignment affects the output.
-5. Build and run the tests (`bazelisk test //...`, and `build.bat` while CMake remains). Changes to
+5. Build and run the tests (`bazelisk test //...`). Changes to
    the pose path also need a check in SteamVR.
 
 ## Log

@@ -7,7 +7,7 @@
 // (BRAND_NAME " driver", TEXT(BRAND_PIPE_NAME)).
 //
 // Packaging files spell the same names in their own formats: the manifests, default.vrsettings,
-// CMakeLists.txt, build.bat and installer.nsi. tests/brand_check.py checks that they all agree
+// BUILD.bazel, build.bat and installer.nsi. tests/brand_check.py checks that they all agree
 // with this file, and that no upstream identifier came back with a merge.
 
 #define BRAND_NAME "SpaceSwitch"

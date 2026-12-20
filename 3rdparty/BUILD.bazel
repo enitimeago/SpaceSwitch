@@ -1,5 +1,5 @@
-# Bazel mirror of 3rdparty/CMakeLists.txt and the QuestLHSync part of the top-level
-# CMakeLists.txt. Keep in step with those files when merging upstream.
+# Third-party libraries and the vendored QuestLHSync engine and tools. When
+# updating QuestLHSync, see docs/questlhsync-updates.md.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library")
 
@@ -26,8 +26,8 @@ cc_library(
     deps = [":openvr_api_import"],
 )
 
-# ImGui with the SDL3 + Vulkan backends. CMake's ImGui target also compiles
-# src/overlay/ImGui/imgui_impl_openvr.cpp; here that is //:imgui_impl_openvr.
+# ImGui with the SDL3 + Vulkan backends. Its OpenVR backend,
+# src/overlay/ImGui/imgui_impl_openvr.cpp, is //:imgui_impl_openvr.
 cc_library(
     name = "imgui",
     srcs = [

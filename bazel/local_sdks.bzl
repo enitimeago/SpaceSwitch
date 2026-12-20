@@ -1,7 +1,7 @@
 """Repository rules for SDKs installed on the machine rather than vendored.
 
-These are deliberately not hermetic: CMake finds the same things the same way
-(find_package(Vulkan) reads %VULKAN_SDK%; the rc compiler comes from the Windows SDK).
+These are deliberately not hermetic: the Vulkan SDK comes from %VULKAN_SDK% (or the
+newest one in C:/VulkanSDK), and the rc compiler from the installed Windows SDK.
 """
 
 def _vulkan_sdk_impl(rctx):

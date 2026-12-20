@@ -1,4 +1,4 @@
-# Match CMakeLists.txt: static MSVC runtime (/MT). The C++ standard is set per
+# Static MSVC runtime (/MT). The C++ standard is set per
 # package (see CXX20 in //:BUILD.bazel); 3rdparty keeps the toolchain's C++17.
 build --features=static_link_msvcrt
 build -c opt

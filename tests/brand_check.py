@@ -33,9 +33,7 @@ ALLOWED = {
     ("tests/brand_check.py", None),
     # Removes stale upstream DLLs from the staging folder.
     ("build.bat", r"driver_spacesync\.dll"),
-    ("build-bazel.bat", r"driver_spacesync\.dll"),
-    # The DLL-watch test's fixture is named like upstream's driver on purpose (checked against Brand.h below,
-    # as CMake's OUTPUT_NAME is).
+    # The DLL-watch test's fixture is named like upstream's driver on purpose (checked against Brand.h below).
     ("BUILD.bazel", r"driver_spacesync\.dll"),
 }
 
@@ -82,10 +80,6 @@ def consistency_problems():
     dll = f"driver_{driver}.dll"
     expect("vrsettings driver section", ("driver_" + driver) in json.loads(read("dev-resources/driver/resources/settings/default.vrsettings")), True)
 
-    expect("CMake overlay OUTPUT_NAME", find("CMakeLists.txt", r"set_target_properties\(SpaceSync PROPERTIES[^)]*OUTPUT_NAME (\w+)"), b["BRAND_NAME"])
-    expect("CMake driver OUTPUT_NAME", find("CMakeLists.txt", r"set_target_properties\(driver_spacesync PROPERTIES[^)]*OUTPUT_NAME (\w+)"), f"driver_{driver}")
-    expect("CMake upstream fixture OUTPUT_NAME", (find("CMakeLists.txt", r"set_target_properties\(qlhs_upstream_fixture PROPERTIES[^)]*OUTPUT_NAME (\w+)") or "") + ".dll", b["UPSTREAM_DRIVER_DLL"])
-
     nsi = "dev-resources/installer.nsi"
     expect("installer APP_NAME", find(nsi, r'!define APP_NAME "([^"]+)"'), b["BRAND_NAME"])
     expect("installer EXE_NAME", find(nsi, r'!define EXE_NAME "([^"]+)"'), exe)
@@ -100,10 +94,9 @@ def consistency_problems():
     expect("Bazel driver target", f'name = "{dll}"' in bazel, True)
     expect("Bazel upstream fixture", f'"{b["UPSTREAM_DRIVER_DLL"]}"' in bazel, True)
 
-    for script in ("build.bat", "build-bazel.bat"):
-        bat = read(script)
-        for name in (exe, dll, b["BRAND_NAME"] + "_Installer.exe"):
-            expect(f"{script} mentions {name}", name in bat, True)
+    bat = read("build.bat")
+    for name in (exe, dll, b["BRAND_NAME"] + "_Installer.exe"):
+        expect(f"build.bat mentions {name}", name in bat, True)
     return problems
 
 

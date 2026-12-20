@@ -28,13 +28,12 @@ against a live SteamVR installation.
    Reassess cached HMD/link discovery and the README's switching limits.
 4. Check `QlhsStatus` layout/version, seqlock and command semantics against the
    Camera reader, confirmation and command-result tracking. Update defaults,
-   CMake sources/libraries, licences, NOTICE and the README's matched release and
+   the sources and libraries in `3rdparty/BUILD.bazel`, licences, NOTICE and the README's matched release and
    module instructions. Keep installer file selection explicit: only the merged
    driver and its resources, never upstream dashboards/installers, tests or tools.
    Check new dependencies for required runtime assets.
-5. Run `build.bat` including NSIS and all `qlhs_*_test` executables (the DLL-watch
-   test takes `out/build/x64-release/test-fixtures/driver_questlhsync.dll`). Inspect
-   the compiled installer's file list. Engine/replay/network tests must use a
+5. Run `build.bat`, which runs every test (the `qlhs_*_test`s included) and
+   builds the installer. Inspect the compiled installer's file list. Engine/replay/network tests must use a
    scratch copy of `%LOCALAPPDATA%\QuestLHSync`, never live learned state.
    Repeat the SteamVR ownership, conflict, hand-off, command and
    headset-switching checks with the matching headset module.

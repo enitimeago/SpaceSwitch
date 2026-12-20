@@ -28,9 +28,6 @@ out/
 # Blender temporary files
 *.blend[123456789]
 
-# Build output
-cmake-build-*
-
 # IDE-specific stuff:
 .idea/
 .vs/

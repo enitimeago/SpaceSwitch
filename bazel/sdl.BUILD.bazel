@@ -1,5 +1,5 @@
 # BUILD file for the 3rdparty/SDL submodule (see MODULE.bazel). SDL is built with
-# its own CMake, with the settings 3rdparty/CMakeLists.txt uses.
+# its own CMake, as a static library.
 
 load("@rules_foreign_cc//foreign_cc:defs.bzl", "cmake")
 

@@ -1,8 +1,5 @@
-"""SpaceSwitch: experimental Bazel build, alongside the upstream CMake build.
-
-CMakeLists.txt stays the source of truth and is kept as upstream has it; these
-BUILD files mirror it. Currently covered: MinHook, OpenVR headers, the
-QuestLHSync engine + tools, the qlhs_* tests, the driver and the overlay.
+"""SpaceSwitch's build: the overlay, the driver, the vendored QuestLHSync engine
+and its tools, and the tests. build.bat builds the installer from its outputs.
 """
 
 module(name = "spaceswitch")
