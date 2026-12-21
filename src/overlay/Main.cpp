@@ -310,6 +310,33 @@ static auto CreateNotificationOverlay() -> void
     vr::VROverlay()->SetOverlayTransformTrackedDeviceRelative(g_notifyOverlayHandle, vr::k_unTrackedDeviceIndex_Hmd, &m);
 }
 
+// The dashboard icon. SteamVR sometimes doesn't answer this call while it is starting up, and the call then
+// fails after blocking for a second. So it comes after the rest of the overlay's setup, and failures are
+// retried a few times, but not during a calibration, which would lose a second of samples.
+static int g_thumbnailTries = 0;
+static uint64_t g_thumbnailRetryAt = 0; // SDL_GetTicks() time, 0 when there is nothing to retry
+
+static auto SetThumbnail() -> void
+{
+    constexpr int maxTries = 5;
+    constexpr uint64_t retryMs = 5000;
+
+    ++g_thumbnailTries;
+    g_thumbnailRetryAt = 0;
+    try {
+        g_overlay->SetThumbnail(std::string(SDL_GetBasePath()) + "icon.png");
+        if (g_thumbnailTries > 1)
+            lighthouse::Note(std::format("overlay thumbnail set on try {}", g_thumbnailTries).c_str());
+    }
+    catch (std::exception& ex) {
+        lighthouse::Note(ex.what());
+        if (g_thumbnailTries < maxTries)
+            g_thumbnailRetryAt = SDL_GetTicks() + retryMs;
+        else
+            lighthouse::Note("giving up on the overlay thumbnail");
+    }
+}
+
 static auto ShowNotification(const char* text) -> vr::VRNotificationId
 {
     if (g_notifyOverlayHandle == vr::k_ulOverlayHandleInvalid)
@@ -446,10 +473,6 @@ int main(int argc, char** argv)
         {
             g_overlay->Create(vr::VROverlayType_Dashboard, APP_KEY, APP_NAME);
 
-            std::string thumbnail_path = SDL_GetBasePath();
-            thumbnail_path += "\\icon.png";
-            g_overlay->SetThumbnail(thumbnail_path);
-
             g_overlay->SetInputMethod(vr::VROverlayInputMethod_Mouse);
             g_overlay->SetWidth(3.0f);
 
@@ -457,6 +480,7 @@ int main(int argc, char** argv)
             g_overlay->EnableFlag(vr::VROverlayFlags_EnableClickStabilization);
 
             CreateNotificationOverlay();
+            SetThumbnail();
         }
     }
     catch (std::exception& ex) {
@@ -685,6 +709,9 @@ int main(int argc, char** argv)
                 }
             }
         }
+
+        if (!g_desktopPreview && g_thumbnailRetryAt != 0 && SDL_GetTicks() >= g_thumbnailRetryAt && CalCtx.state == CalibrationState::None)
+            SetThumbnail();
 
         const double time = static_cast<double>(SDL_GetTicks()) / 1000.0;
         UpdateOpenHouseDetection(time);
