@@ -453,20 +453,31 @@ void ProfileStore::ReadEntries()
 {
 	entriesRead = true;
 	entries.clear();
+	readFailed = backUpFirst = true;   // until it is through
+	loadedTooLate = false;
+	bool skipped = false;
 
 	auto str = ReadConfig();
-	if (str.empty())
-		return;
-
-	picojson::value v;
-	std::string err = picojson::parse(v, str);
-	if (!err.empty())
-		throw std::runtime_error(err);
-	if (!v.is<picojson::array>())
-		throw std::runtime_error("profiles are not an array");
-	for (auto &entry : v.get<picojson::array>())
-		if (entry.is<picojson::object>())
-			entries.push_back(entry.get<picojson::object>());
+	if (!str.empty())
+	{
+		picojson::value v;
+		std::string err;
+		auto end = picojson::parse(v, str.cbegin(), str.cend(), &err);
+		if (!err.empty())
+			throw std::runtime_error(err);
+		if (!v.is<picojson::array>())
+			throw std::runtime_error("profiles are not an array");
+		for (auto &entry : v.get<picojson::array>())
+			if (entry.is<picojson::object>())
+				entries.push_back(entry.get<picojson::object>());
+			else
+				skipped = true;
+		// picojson stops at the end of the array, whatever follows.
+		if (std::any_of(end, str.cend(), [](char c) { return c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != '\0'; }))
+			skipped = true;
+	}
+	readFailed = false;
+	backUpFirst = skipped;
 }
 
 void ProfileStore::EnsureEntriesRead()
@@ -480,7 +491,35 @@ void ProfileStore::EnsureEntriesRead()
 	catch (const std::runtime_error &e)
 	{
 		std::cerr << "Error reading profiles: " << e.what() << std::endl;
-		entries.clear();
+	}
+}
+
+// Copies the stored value, exactly as it is, to the first free "Unreadable <n>" subkey.
+bool ProfileStore::BackUpStored()
+{
+	try
+	{
+		std::string stored = read(RegistryKey);
+		if (stored.empty())
+			return true;
+		for (int n = 1;; ++n)
+		{
+			std::string key = std::string(RegistryKey) + "\\Unreadable " + std::to_string(n);
+			std::string existing = read(key.c_str());
+			if (existing == stored)
+				return true;
+			if (!existing.empty())
+				continue;
+			if (!write(key.c_str(), stored))
+				return false;
+			std::cerr << "Profiles that didn't load copied to HKCU Local Settings\\" << key << std::endl;
+			return true;
+		}
+	}
+	catch (const std::runtime_error &e)
+	{
+		std::cerr << "Error backing up profiles: " << e.what() << std::endl;
+		return false;
 	}
 }
 
@@ -545,6 +584,7 @@ ProfileLoad ProfileStore::Load(CalibrationContext &ctx)
 	catch (const std::runtime_error &e)
 	{
 		std::cerr << "Error loading profile: " << e.what() << std::endl;
+		backUpFirst = true;
 		return ProfileLoad::HeadsetUnreadable;
 	}
 }
@@ -552,34 +592,74 @@ ProfileLoad ProfileStore::Load(CalibrationContext &ctx)
 void ProfileStore::Save(CalibrationContext &ctx)
 {
 	std::cout << "Saving profile to registry" << std::endl;
+	if (readFailed)
+	{
+		// It may be readable by now.
+		entriesRead = false;
+		EnsureEntriesRead();
+		loadedTooLate = !readFailed && !entries.empty();
+	}
 	EnsureEntriesRead();
+	// Without a calibration of its own, ctx has nothing better than what is stored. Only Remove changes that.
+	const bool keepStored = loadedTooLate && !ctx.validProfile;
 
-	if (ctx.validProfile || !ctx.activeHeadset.empty())
+	// Entries only change once they are stored.
+	auto next = entries;
+	if (!keepStored && (ctx.validProfile || !ctx.activeHeadset.empty()))
 	{
 		if (!ctx.validProfile) ctx.hmdSerial = ctx.activeHeadset;
 		// Replaces this headset's entry, and an unbound one from before profiles were per headset.
-		entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const picojson::object &entry) {
+		next.erase(std::remove_if(next.begin(), next.end(), [&](const picojson::object &entry) {
 			std::string serial = EntryString(entry, "hmd_serial");
 			return IsSettingsOnly(entry) || serial == ctx.hmdSerial || serial.empty();
-		}), entries.end());
-		auto entry = WriteHeadset(ctx);
+		}), next.end());
+		picojson::object entry;
+		try
+		{
+			entry = WriteHeadset(ctx);
+		}
+		catch (const std::runtime_error &e)
+		{
+			// picojson refuses NaN and infinity in arrays (chaperone, tilt history), but not in plain values.
+			std::cerr << "Profile not saved, it holds a value that can't be stored " << e.what() << std::endl;
+			return;
+		}
   entry["alignment_only"] = picojson::value(!ctx.validProfile);
-  entries.insert(entries.begin(), entry);
+  next.insert(next.begin(), entry);
 	}
 
-	if (entries.empty())
+	if (next.empty())
 	{
 		picojson::object settings;
 		settings["settings_only"] = picojson::value(true);
-		entries.push_back(settings);
+		next.push_back(settings);
 	}
-	for (auto &entry : entries)
-		WriteShared(ctx, entry);
+	if (!keepStored)
+		for (auto &entry : next)
+			WriteShared(ctx, entry);
 
 	picojson::array profiles;
-	for (auto &entry : entries)
+	for (auto &entry : next)
 		profiles.push_back(picojson::value(entry));
-	write(RegistryKey, picojson::value(profiles).serialize(true));
+	std::string str = picojson::value(profiles).serialize(true);
+
+	picojson::value readBack;
+	std::string err = picojson::parse(readBack, str);
+	if (!err.empty())
+	{
+		std::cerr << "Profile not saved, it couldn't be read back: " << err << std::endl;
+		return;
+	}
+	if ((backUpFirst || (loadedTooLate && !keepStored)) && !BackUpStored())
+	{
+		std::cerr << "Profile not saved, to keep the stored profiles that didn't load" << std::endl;
+		return;
+	}
+	if (!write(RegistryKey, str))
+		return;
+	entries = std::move(next);
+	readFailed = backUpFirst = false;
+	loadedTooLate = keepStored;
 }
 
 std::vector<HeadsetProfileInfo> ProfileStore::List()

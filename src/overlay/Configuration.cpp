@@ -7,6 +7,7 @@
 #include <Windows.h>
 
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 static void LogRegistryResult(LSTATUS result)
@@ -20,10 +21,12 @@ static std::string ReadRegistryValue(const char *key)
 {
 	DWORD size = 0;
 	auto result = RegGetValueA(HKEY_CURRENT_USER_LOCAL_SETTINGS, key, "Config", RRF_RT_REG_SZ, 0, 0, &size);
+	if (result == ERROR_FILE_NOT_FOUND)
+		return "";
 	if (result != ERROR_SUCCESS)
 	{
 		LogRegistryResult(result);
-		return "";
+		throw std::runtime_error(std::string("can't read ") + key);
 	}
 
 	std::string str;
@@ -33,21 +36,21 @@ static std::string ReadRegistryValue(const char *key)
 	if (result != ERROR_SUCCESS)
 	{
 		LogRegistryResult(result);
-		return "";
+		throw std::runtime_error(std::string("can't read ") + key);
 	}
 
 	str.resize(size - 1);
 	return str;
 }
 
-static void WriteRegistryValue(const char *key, const std::string &str)
+static bool WriteRegistryValue(const char *key, const std::string &str)
 {
 	HKEY hkey;
 	auto result = RegCreateKeyExA(HKEY_CURRENT_USER_LOCAL_SETTINGS, key, 0, REG_NONE, 0, KEY_ALL_ACCESS, 0, &hkey, 0);
 	if (result != ERROR_SUCCESS)
 	{
 		LogRegistryResult(result);
-		return;
+		return false;
 	}
 
 	DWORD size = str.size() + 1;
@@ -57,6 +60,7 @@ static void WriteRegistryValue(const char *key, const std::string &str)
 		LogRegistryResult(result);
 
 	RegCloseKey(hkey);
+	return result == ERROR_SUCCESS;
 }
 
 static ProfileStore Store(ReadRegistryValue, WriteRegistryValue);

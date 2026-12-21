@@ -17,6 +17,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -49,18 +50,23 @@ struct FakeRegistry
 	std::map<std::string, std::string> values;
 	std::vector<std::string> reads;
 	std::vector<std::string> writes;
+	bool failReads = false;
+	std::string failWritesTo;
 
 	ProfileStore Store()
 	{
 		return ProfileStore(
 			[this](const char *key) {
 				reads.push_back(key);
+				if (failReads) throw std::runtime_error("access denied");
 				auto it = values.find(key);
 				return it == values.end() ? std::string() : it->second;
 			},
 			[this](const char *key, const std::string &value) {
 				writes.push_back(key);
+				if (key == failWritesTo) return false;
 				values[key] = value;
+				return true;
 			});
 	}
 };
@@ -641,19 +647,212 @@ static void BrokenProfiles()
 		auto ctx = Context("A");
 		check(LoadOne(e, ctx) == ProfileLoad::HeadsetUnreadable, "chaperone of the wrong size: HeadsetUnreadable");
 	}
+}
+
+// Saving over profiles that didn't load, or with something that wouldn't.
+static void KeepsWhatIsStored()
+{
+	std::printf("\n== saving never loses stored profiles\n");
+	const std::string backup1 = SpaceSwitchKey + "\\Unreadable 1", backup2 = SpaceSwitchKey + "\\Unreadable 2";
+	const std::string both = Serialize({ Minimal("A"), Minimal("B") });
+	auto calibrated = [](const char *serial) {
+		auto ctx = Context(serial);
+		ctx.validProfile = true;
+		ctx.hmdSerial = serial;
+		return ctx;
+	};
 	{
-		// Known, not fixed: a SpaceSwitch value that doesn't parse is replaced on the next save, losing the
-		// other headsets.
 		FakeRegistry reg;
-		reg.values = { { SpaceSwitchKey, "[" + Serialize({ Minimal("A"), Minimal("B") }) } };
+		reg.values = { { SpaceSwitchKey, "[" + both } };
 		auto store = reg.Store();
 		auto ctx = Context("A");
-		check(store.Load(ctx) == ProfileLoad::Unreadable, "broken SpaceSwitch value: Unreadable");
-		ctx.validProfile = true;
-		ctx.hmdSerial = "A";
+		check(store.Load(ctx) == ProfileLoad::Unreadable, "value that doesn't parse: Unreadable");
+		ctx = calibrated("A");
+		store.Save(ctx);
+		check(reg.values[backup1] == "[" + both, "  copied before the save replaces it");
+		equal("  the connected headset saved", (double)Entries(reg.values[SpaceSwitchKey]).size(), 1);
+		store.Save(ctx);
+		check(!reg.values.count(backup2), "  the next save makes no copy");
+
+		reg.values[SpaceSwitchKey] = "[" + both;
+		store.Load(ctx);
+		store.Save(ctx);
+		check(!reg.values.count(backup2), "the same broken value again: not copied twice");
+		reg.values[SpaceSwitchKey] = "{}";
+		store.Load(ctx);
+		store.Save(ctx);
+		equal("another broken value: a copy of its own", reg.values[backup2], "{}");
+		check(reg.values[backup1] == "[" + both, "  the first one kept");
+	}
+	{
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, "[" + both } };
+		reg.failWritesTo = backup1;
+		auto store = reg.Store();
+		auto ctx = calibrated("A");
+		store.Load(ctx);
+		store.Save(ctx);
+		check(reg.values[SpaceSwitchKey] == "[" + both, "no copy possible: not replaced");
+		reg.failWritesTo.clear();
+		store.Save(ctx);
+		check(reg.values[backup1] == "[" + both && Entries(reg.values[SpaceSwitchKey]).size() == 1, "  copied and saved once it is");
+	}
+	{
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, "[" + both } };
+		auto store = reg.Store();
+		auto ctx = calibrated("A");
+		store.Save(ctx);
+		check(reg.values[backup1] == "[" + both, "saved without loading: copied too");
+	}
+	{
+		// A read that fails isn't an empty value.
+		auto a = Minimal("A"), b = Minimal("B");
+		a["uiScale"] = b["uiScale"] = picojson::value(1.75);
+		const std::string both = Serialize({ a, b });
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, both }, { SpaceSyncKey, Fixture("spacesync-ea8fdb1.json") } };
+		reg.failReads = true;
+		auto store = reg.Store();
+		auto ctx = Context("A");
+		check(store.Load(ctx) == ProfileLoad::Unreadable, "registry can't be read: Unreadable");
+		check(reg.reads == std::vector<std::string>({ SpaceSwitchKey }), "  SpaceSync not read in its place");
+		store.Save(ctx);
+		check(reg.writes.empty(), "  saving writes nothing");
+		reg.failReads = false;
+		// As when quitting without having done anything. Twice: the second save doesn't start from a failed read.
+		store.Save(ctx);
+		store.Save(ctx);
+		check(reg.values[SpaceSwitchKey] == both, "  readable again by the next save: both calibrations and shared settings kept");
+		check(!reg.values.count(backup1), "  nothing to copy");
+		{
+			auto fresh = reg.Store();
+			auto next = Context("A");
+			check(fresh.Load(next) == ProfileLoad::Loaded && next.validProfile, "  A is calibrated after a restart");
+		}
+		FakeRegistry before = reg;
+		ctx = calibrated("A");
+		ctx.calibratedTranslation(0) = 9;
 		store.Save(ctx);
 		auto saved = Entries(reg.values[SpaceSwitchKey]);
-		equal("broken value, then saved (known): only the connected headset left", (double)saved.size(), 1);
+		check(saved.size() == 2 && Num(saved[0], "x") == 9 && Str(saved[1], "hmd_serial") == "B", "  A calibrated again instead: saved, B kept");
+		check(reg.values[backup1] == both, "  the calibration it replaces, which was never loaded, copied");
+
+		// The user can still remove a profile meanwhile, of either headset.
+		for (const char *serial : { "A", "B" })
+		{
+			FakeRegistry reg2;
+			reg2.values = before.values;
+			reg2.failReads = true;
+			auto store2 = reg2.Store();
+			auto ctx2 = Context("A");
+			store2.Load(ctx2);
+			reg2.failReads = false;
+			store2.Save(ctx2);
+			store2.Remove(serial);
+			store2.Save(ctx2);
+			auto left = Entries(reg2.values[SpaceSwitchKey]);
+			check(left.size() == 1 && Str(left[0], "hmd_serial") != serial && Num(left[0], "uiScale") == 1.75, std::string("  ") + serial + " removed: only the other one left, as it was");
+		}
+	}
+	{
+		FakeRegistry reg;
+		reg.failReads = true;
+		auto store = reg.Store();
+		auto ctx = Context("A");
+		store.Load(ctx);
+		reg.failReads = false;
+		ctx.uiScale = 1.5f;
+		store.Save(ctx);
+		auto saved = Entries(reg.values[SpaceSwitchKey]);
+		check(saved.size() == 1 && Num(saved[0], "uiScale") == 1.5, "readable again, but nothing stored: settings saved as usual");
+	}
+	{
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, both + " x" } };
+		reg.failReads = true;
+		auto store = reg.Store();
+		auto ctx = Context("A");
+		store.Load(ctx);
+		reg.failReads = false;
+		store.Save(ctx);
+		check(reg.values[SpaceSwitchKey] == both && reg.values[backup1] == both + " x", "readable again, with something after the profiles: copied before the save drops it");
+	}
+	{
+		auto broken = Minimal("A");
+		broken.erase("eAngVel");
+		const std::string stored = Serialize({ broken, Minimal("B") });
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, stored } };
+		auto store = reg.Store();
+		auto ctx = Context("B");
+		check(store.Load(ctx) == ProfileLoad::Loaded, "B, with a broken entry for A: Loaded");
+		store.Save(ctx);
+		auto saved = Entries(reg.values[SpaceSwitchKey]);
+		check(!reg.values.count(backup1) && saved.size() == 2 && Num(saved[1], "roll") == 1.5, "  A's entry stays as it is, no copy needed");
+		const std::string before = reg.values[SpaceSwitchKey];
+		ctx = Context("A");
+		check(store.Load(ctx) == ProfileLoad::HeadsetUnreadable, "A itself: HeadsetUnreadable");
+		store.Save(ctx);
+		check(reg.values[backup1] == before, "  copied before the save replaces A's entry");
+		equal("  B kept", (double)Entries(reg.values[SpaceSwitchKey]).size(), 2);
+	}
+	for (const std::string &rest : { std::string(" ") + Serialize({ Minimal("C") }), std::string(" x"), std::string(" \r\n\t\0", 5) })
+	{
+		// picojson reads the first array and ignores what follows.
+		const bool blank = rest.find_first_not_of(std::string(" \r\n\t\0", 5)) == std::string::npos;
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, both + rest } };
+		auto store = reg.Store();
+		auto ctx = Context("A");
+		check(store.Load(ctx) == ProfileLoad::Loaded && ctx.validProfile, blank ? "blanks after the profiles: Loaded" : "something else after the profiles: Loaded all the same");
+		store.Save(ctx);
+		check(blank ? !reg.values.count(backup1) : reg.values[backup1] == both + rest, blank ? "  no copy needed" : "  copied before the save drops it");
+		equal("  A and B kept", (double)Entries(reg.values[SpaceSwitchKey]).size(), 2);
+	}
+	{
+		const std::string stored = "[1, " + picojson::value(Minimal("A")).serialize() + "]";
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, stored } };
+		auto store = reg.Store();
+		auto ctx = Context("A");
+		store.Load(ctx);
+		store.Save(ctx);
+		check(reg.values[backup1] == stored, "an entry that isn't an object: copied before the save drops it");
+	}
+	for (int where = 0; where < 3; ++where)
+	{
+		const char *what = where == 0 ? "NaN position" : where == 1 ? "NaN tilt history" : "infinite shared setting";
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, both } };
+		auto store = reg.Store();
+		auto ctx = Context("A");
+		store.Load(ctx);
+		const auto good = ctx;
+		if (where == 0) ctx.calibratedTranslation(0) = NAN;
+		if (where == 1) ctx.tiltHistory.push_back(Eigen::Vector3d(NAN, 0, 0));
+		if (where == 2) ctx.uiScale = INFINITY;
+		store.Save(ctx);
+		check(reg.writes.empty(), std::string(what) + ": nothing written");
+		ctx = good;
+		ctx.language = 2;
+		store.Save(ctx);
+		auto saved = Entries(reg.values[SpaceSwitchKey]);
+		check(saved.size() == 2 && Num(saved[1], "language") == 2, "  gone by the next save: saved, B kept");
+	}
+	{
+		FakeRegistry reg;
+		reg.values = { { SpaceSwitchKey, both } };
+		auto store = reg.Store();
+		auto ctx = Context("A");
+		store.Load(ctx);
+		store.Remove("B");
+		reg.failWritesTo = SpaceSwitchKey;
+		store.Save(ctx);
+		reg.failWritesTo.clear();
+		store.Save(ctx);
+		equal("a write that fails: the next save still removes B", (double)Entries(reg.values[SpaceSwitchKey]).size(), 1);
+		check(!reg.values.count(backup1), "  no copy of profiles that loaded");
 	}
 }
 
@@ -786,6 +985,7 @@ int main(int argc, char **argv)
 	SpaceOverrideProfiles();
 	DefaultsAndLimits();
 	BrokenProfiles();
+	KeepsWhatIsStored();
 	Bookkeeping();
 
 	std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
