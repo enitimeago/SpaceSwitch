@@ -43,6 +43,10 @@ bin/icon.png
 bin/manifest.vrmanifest
 bin/NOTICE.md
 
+# Logs of an overlay run from bin/
+bin/lighthouse.log
+bin/ui_debug.txt
+
 
 # macOS
 .DS_Store
