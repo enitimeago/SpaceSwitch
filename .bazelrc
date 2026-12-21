@@ -3,6 +3,9 @@
 build --features=static_link_msvcrt
 build -c opt
 
+# The git commit for //:build_stamp. The path is relative to the workspace root.
+build --workspace_status_command=bazel/workspace_status.bat
+
 test --test_output=errors
 
 # Machine-specific settings (e.g. which Visual Studio to use) go in user.bazelrc,

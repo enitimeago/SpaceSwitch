@@ -45,6 +45,8 @@ static HRESULT FakeKnownFolder(REFKNOWNFOLDERID, DWORD, HANDLE, PWSTR* out)
 
 // --- Fakes ---
 
+const char* BuildCommit() { return "unstamped"; } // not //:build_stamp, which changes with every commit
+
 FILE* LogFile = nullptr;
 void OpenLogFile() { if (!LogFile) LogFile = std::getenv("DRIVER_TEST_LOG") ? stdout : std::fopen("NUL", "w"); }
 void CloseLogFile() { }

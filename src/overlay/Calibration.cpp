@@ -11,6 +11,7 @@
 #include "IPCClient.h"
 #include "Sound.h"
 #include "Brand.h"
+#include "BuildStamp.h"
 #include "Version.h"
 
 #include <string>
@@ -1047,7 +1048,7 @@ static void FinishRecording(CalibrationContext &ctx, CalibrationRecording::Outco
 	std::filesystem::path folder = RecordingsFolder();
 	if (!folder.empty())
 	{
-		recording.appVersion = SPACECAL_VERSION_STRING;
+		recording.appVersion = std::string(SPACECAL_VERSION_STRING " (") + BuildCommit() + ")";
 		recording.headsetModel = GetDeviceModelNumber(vr::k_unTrackedDeviceIndex_Hmd);
 		recording.trackerModel = GetDeviceModelNumber(ctx.targetID);
 		recording.sequenceStart = ctx.sequenceStart;

@@ -7,6 +7,7 @@
 #include "Lighthouse.h"
 #include "Localization.h"
 #include "Theme.h"
+#include "BuildStamp.h"
 #include "Version.h"
 #include "CameraStatus.h"
 #include "IPCClient.h"
@@ -468,6 +469,14 @@ UserInterface::WindowAction UserInterface::RenderTitleBar()
 	const float bw = px(TitleBarButtonWidth), bh = px(32.0f);
 	float x = W - px(4.0f) - bw * TitleBarButtonCount;
 	const float by = (h - bh) * 0.5f;
+
+	// The same version and commit as in the driver's log, to tell whether the two match. Left out when
+	// it would run into the language switch (a narrow window at a large UI scale).
+	static const std::string build = std::string(SPACECAL_VERSION_STRING " (") + BuildCommit() + ")";
+	const ImVec2 vs = TextSize(F.regular, 11.5f, build.c_str());
+	const float buildX = x - px(10.0f) - vs.x;
+	if (buildX >= sLangZoneMaxX + px(8.0f))
+		DrawText(dl, F.regular, 11.5f, ImVec2(buildX, (h - vs.y) * 0.5f), P.textFooter, build.c_str());
 
 	struct Btn { const char* id; Icon icon; float size; unsigned hoverBg; unsigned hoverFg; WindowAction action; };
 	const Btn buttons[TitleBarButtonCount] = {

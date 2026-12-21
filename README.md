@@ -192,6 +192,8 @@ build.bat nopack     build, run the tests and copy only
 build.bat notest     skip the tests
 ```
 
+Builds carry the git commit they were made from, with `-dirty` added if tracked files had uncommitted changes. The overlay shows it in its title bar if there is room, and the driver writes it to `spaceswitch_driver.log` when it loads.
+
 `bazelisk test //...` runs the tests alone. The installer lands in `dev-resources\SpaceSwitch_Installer.exe`. Git submodules are pulled automatically if they are missing.
 
 The camera engine is linked statically into the driver; no QuestLHSync.exe, standalone QuestLHSync installer, test or tool executable is shipped. See [Updating QuestLHSync](docs/questlhsync-updates.md) for subtree maintenance and embedded-patch checks.

@@ -1,6 +1,7 @@
 # SpaceSwitch's overlay, driver and tests (see MODULE.bazel).
 
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bazel:build_stamp.bzl", "build_stamp_source")
 
 package(
     default_visibility = ["//visibility:public"],
@@ -14,6 +15,16 @@ cc_library(
     name = "shared_headers",
     hdrs = glob(["include/shared/*.h"]),
     includes = ["include/shared"],
+)
+
+# BuildCommit(), for the overlay and the driver only: a test that depended on it would rerun on
+# every commit, so tests/FakeDriverHost.h defines its own.
+build_stamp_source(name = "build_stamp_source")
+
+cc_library(
+    name = "build_stamp",
+    srcs = [":build_stamp_source"],
+    deps = [":shared_headers"],
 )
 
 cc_library(
@@ -167,6 +178,7 @@ cc_binary(
     deps = [
         ":calibration_recording",
         ":calibration_solver",
+        ":build_stamp",
         ":imgui_impl_openvr",
         ":overlay_headers",
         ":profile_store",
@@ -201,6 +213,7 @@ cc_binary(
     copts = CXX20,
     linkshared = True,
     deps = [
+        ":build_stamp",
         ":driver_headers",
         "//3rdparty:minhook",
         "//3rdparty:openvr_driver",

@@ -5,6 +5,7 @@
 #include "Logging.h"
 #include "InterfaceHookInjector.h"
 
+#include "BuildStamp.h"
 #include "Version.h"
 
 #include <cmath>
@@ -37,7 +38,7 @@ vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriver
 	VR_INIT_SERVER_DRIVER_CONTEXT(pDriverContext);
 
 	OpenLogFile();
-	LOG(BRAND_NAME " driver " SPACECAL_VERSION_STRING " loaded");
+	LOG(BRAND_NAME " driver " SPACECAL_VERSION_STRING " (%s) loaded", BuildCommit());
 	// Before anything can load the lock file: a status request may load it before the first lock command,
 	// and its load and import messages (which old file was migrated) would otherwise go unlogged.
 	universeLock.log = [](const std::string& s) { LOG("%s", s.c_str()); };
