@@ -90,9 +90,7 @@ if not exist "%ROOT%\bin\sound" mkdir "%ROOT%\bin\sound"
 copy /Y "%ROOT%\src\sound\*.wav"               "%ROOT%\bin\sound\" >nul || goto :fail
 if not exist "%ROOT%\bin\images" mkdir "%ROOT%\bin\images"
 copy /Y "%ROOT%\resources\Basestation 2.0\*.png" "%ROOT%\bin\images\" >nul || goto :fail
-if not exist "%ROOT%\bin\openvr_api.dll" (
-    call :copyout "%OUT%\openvr_api.dll" "%ROOT%\bin\openvr_api.dll" || goto :fail
-)
+call :copyout "%OUT%\openvr_api.dll" "%ROOT%\bin\openvr_api.dll" || goto :fail
 
 echo [build] Copying driver to dev-resources\driver\bin\win64\ ...
 if not exist "%ROOT%\dev-resources\driver\bin\win64" mkdir "%ROOT%\dev-resources\driver\bin\win64"
