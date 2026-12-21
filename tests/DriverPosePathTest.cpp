@@ -14,6 +14,8 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <string>
+#include <vector>
 
 IPCServer::~IPCServer() { }
 void IPCServer::Run() { }
@@ -143,14 +145,14 @@ struct Session
 	{
 		driver->SetDeviceTransform(protocol::SetDeviceTransform(id, true, ToVr(calibration.t), ToVr(calibration.r), scale));
 	}
-	// No latency compensation, so a device's position doesn't depend on a learned predictor.
-	void Filters(double smoothing)
+	// Without latency compensation, unless asked for, so a device's position doesn't depend on a learned predictor.
+	void Filters(double smoothing, double latencyCompensation = 0.0)
 	{
 		protocol::SetOneEuro c{};
 		c.head = { 5.0, 0.8, 1.0 };
 		c.drift = { 3.0, 1.3, 0.6 };
 		c.deviceSmoothing = smoothing;
-		c.latencyCompensation = 0.0;
+		c.latencyCompensation = latencyCompensation;
 		driver->SetOneEuro(c);
 	}
 	protocol::DriverStatus Status() { protocol::DriverStatus s{}; driver->GetStatus(s); return s; }
@@ -390,6 +392,52 @@ static void TestOwners()
 		expect(s.Untouched(Controller, in) && s.Untouched(Headset, in), owner == Owner::Nobody ? "nobody: untouched" : "external: untouched");
 		if (owner == Owner::External) expect(qlhs::poseCalls == 0, "external: the camera engine doesn't see the pose either");
 	}
+
+	// The overlay keeps sending its settings whoever owns the poses.
+	section("one owner per pose: filters, latency compensation and head tracker modes are lighthouse calibration's");
+	for (Owner owner : { Owner::Camera, Owner::Nobody, Owner::External })
+		for (bool follow : { false, true })
+		{
+			Session s;
+			Room room;
+			auto send = [&] {
+				StartAlignment(s, room, follow);
+				s.Calibrate(HipTracker, room.calibration);
+				protocol::SetHmdTracker tracker = TrackerCommand(room, follow);
+				tracker.hideHeadTracker = true;
+				s.driver->SetHmdTracker(tracker);
+				protocol::SetOneEuro c{};
+				c.headEnabled = true;
+				c.head = { 1.5, 0.4, 0.7 };
+				c.deviceSmoothing = c.latencyCompensation = 100.0;
+				s.driver->SetOneEuro(c);
+			};
+			Play play{ s, room };
+			auto asReported = [&](vr::DriverPose_t reported, const vr::DriverPose_t& out) {
+				if (owner == Owner::Camera) reported.vecWorldFromDriverTranslation[1] += 10.0;
+				return Identical(out, reported);
+			};
+			send();
+			play.Run(2);
+			const bool changedBefore = !asReported(room.TrackerPose(play.t), play.trackerOut);
+			qlhs::owner = owner;
+			play.Frame();
+			send();
+			bool same = true;
+			for (int i = 0; i < 90; ++i)
+			{
+				play.Frame();
+				// Latency compensation leaves slow motion alone, and the others here are slow: this one does 0.9 m/s.
+				vr::DriverPose_t fast = MakePose({ Quaterniond::Identity(), Vector3d(0.01 * i, 1.2, -0.4) }), fastOut = {};
+				fast.vecVelocity[0] = 0.9;
+				same = same && s.Send(HipTracker, fast, fastOut) && asReported(fast, fastOut);
+				same = same && asReported(room.TrackerPose(play.t), play.trackerOut) && asReported(room.HeadsetPose(play.t), play.headOut)
+					&& asReported(room.ControllerPose(), play.controllerOut);
+			}
+			const std::string what = std::string(owner == Owner::Camera ? "cameras" : owner == Owner::Nobody ? "nobody" : "another driver") +
+				(follow ? ", follow mode sent" : ", override mode sent") + ": none of it reaches SteamVR";
+			expect(changedBefore && same, what.c_str());
+		}
 
 	section("follow mode doesn't outlive a hand-over");
 	{
@@ -884,6 +932,392 @@ static void TestSmoothing()
 	below("off: a step passes straight through (mm)", error(0.01), 1e-6);
 }
 
+// A headset, head tracker and controller moving briskly enough for the driver to learn from, with lighthouse
+// poses arriving late, position more so than rotation. Lighthouse reports at 250 Hz, the headset at a third of that.
+struct LateLighthouse
+{
+	static constexpr double LagPos = 0.050, LagRot = 0.030;
+	static constexpr double Ahead = 0.020; // how far the compensation expects SteamVR to extrapolate a pose
+
+	Session& s;
+	Room room;
+	bool headTracker = false;
+	bool deviceVelocities = false; // velocities along the device's own axes, as some drivers report them
+	double t = 0.0;
+	vr::DriverPose_t reported = {}, delivered = {}, trackerOut = {};
+	double rmsMm = 0.0, rmsDeg = 0.0; // against where the controller is when the extrapolated pose is shown, over the last Run
+	double worstTrackerMm = 0.0; // the head tracker against where lighthouse reported it, over the last Run
+	bool velocityKept = true; // over the last Run
+	bool allGood = true;
+
+	static Rigid Head(double t)
+	{
+		// Without the quicker turns and the bobbing of a walk, the clock alignment finds no clear match.
+		const Vector3d bob(0.04 * std::sin(9.7 * t), 0.02 * std::sin(11.0 * t), 0.03 * std::sin(12.3 * t));
+		return { Turn(45 * std::sin(2.0 * t) + 17 * std::sin(5.1 * t), 17 * std::sin(1.7 * t)),
+			Vector3d(0.25 * std::sin(1.9 * t) + 0.1 * std::sin(4.3 * t), 1.6 + 0.03 * std::sin(2.9 * t), 0.2 * std::cos(1.3 * t)) + bob };
+	}
+	static Rigid Hand(double t)
+	{
+		return { Turn(60 * std::sin(2.1 * t), 35 * std::sin(2.9 * t + 0.5), 20 * std::sin(1.7 * t)),
+			Vector3d(0.3 * std::sin(3.1 * t), 1.2 + 0.2 * std::sin(2.3 * t + 1.0), -0.4 + 0.3 * std::cos(2.7 * t)) };
+	}
+
+	// What lighthouse knows of a path by now.
+	template<class Path>
+	static Rigid Delayed(Path path, double t) { return { path(t - LagRot).r, path(t - LagPos).t }; }
+	template<class Path>
+	vr::DriverPose_t Report(Path world) const
+	{
+		auto local = [&](double at) { return LighthouseDriver.inverse() * world(at); };
+		vr::DriverPose_t p = MakePose(world(t), LighthouseDriver);
+		Room::SetVelocity(p, local, t);
+		if (deviceVelocities)
+		{
+			const Quaterniond toDevice = FromVr(p.qRotation).conjugate();
+			const Vector3d v = toDevice * FromVr(p.vecVelocity), w = toDevice * FromVr(p.vecAngularVelocity);
+			for (int i = 0; i < 3; ++i) { p.vecVelocity[i] = v[i]; p.vecAngularVelocity[i] = w[i]; }
+		}
+		return p;
+	}
+	vr::DriverPose_t HandPose() const { return Report([this](double at) { return room.Lighthouse(Delayed(Hand, at)); }); }
+	Rigid Extrapolated(vr::DriverPose_t p) const
+	{
+		const Quaterniond q = FromVr(p.qRotation);
+		Vector3d v = FromVr(p.vecVelocity), w = FromVr(p.vecAngularVelocity);
+		if (deviceVelocities) { v = q * v; w = q * w; }
+		for (int i = 0; i < 3; ++i) p.vecPosition[i] += v[i] * Ahead;
+		if (w.norm() > 0) p.qRotation = ToVr(Quaterniond(Eigen::AngleAxisd(w.norm() * Ahead, w.normalized())) * q);
+		return WorldOf(p);
+	}
+	void Step()
+	{
+		fakeTicks += 4000;
+		t += 0.004;
+		if (headTracker)
+		{
+			const vr::DriverPose_t tracker = Report([this](double at) { return room.calibration.inverse() * room.Calibrated(Delayed(Head, at)) * room.mount.inverse(); });
+			allGood = s.Send(HeadTracker, tracker, trackerOut) && allGood;
+			worstTrackerMm = Worse(worstTrackerMm, DistanceMm(WorldOf(trackerOut), Delayed(Head, t) * room.mount.inverse()));
+		}
+		if (std::lround(t / 0.004) % 3 == 0)
+		{
+			vr::DriverPose_t head = MakePose(Head(t)), out = {};
+			Room::SetVelocity(head, Head, t);
+			allGood = s.Send(Headset, head, out) && Identical(head, out) && allGood;
+		}
+		reported = HandPose();
+		allGood = s.Send(Controller, reported, delivered) && allGood;
+	}
+	void Run(double seconds)
+	{
+		double mm2 = 0, deg2 = 0;
+		velocityKept = true;
+		worstTrackerMm = 0;
+		const int n = (int)std::lround(seconds / 0.004);
+		for (int i = 0; i < n; ++i)
+		{
+			Step();
+			const Rigid shown = Extrapolated(delivered), truth = Hand(t + Ahead);
+			mm2 += std::pow(DistanceMm(shown, truth), 2);
+			deg2 += std::pow(AngleDeg(shown, truth), 2);
+			// The drift only rescales it: SteamVR's extrapolation has to stay what the compensation assumes.
+			velocityKept = velocityKept && (FromVr(delivered.vecVelocity) - FromVr(reported.vecVelocity) * room.headsetScale).norm() < 0.002
+				&& FromVr(delivered.vecAngularVelocity) == FromVr(reported.vecAngularVelocity);
+		}
+		rmsMm = std::sqrt(mm2 / n);
+		rmsDeg = std::sqrt(deg2 / n);
+	}
+};
+
+static void TestLatencyWithoutTracker()
+{
+	const Room still = [] { Room r; r.drift = {}; return r; }();
+	protocol::SetHmdTracker measured = TrackerCommand(still, true, vr::k_unTrackedDeviceIndexInvalid);
+	measured.calibrationLatencyValid = true;
+	measured.calibrationLatencyPos = LateLighthouse::LagPos;
+	measured.calibrationLatencyRot = LateLighthouse::LagRot;
+
+	auto uncompensated = [&](const vr::DriverPose_t& in) { // headset space
+		const Rigid world = still.calibration * WorldOf(in);
+		return Rigid{ world.r, Vector3d(world.t * still.headsetScale) };
+	};
+	// The same 10 s of motion each time, `setUp` deciding on the settings; then where the controller ends up.
+	struct Result { Rigid reported, delivered; double rmsMm, rmsDeg; bool good; };
+	auto play = [&](const protocol::SetHmdTracker& command, auto setUp) {
+		Session s;
+		s.Calibrate(Controller, still.calibration);
+		setUp(s);
+		s.driver->SetHmdTracker(command);
+		LateLighthouse late{ s, still };
+		late.Run(6);
+		late.Run(4);
+		return Result{ uncompensated(late.reported), WorldOf(late.delivered), late.rmsMm, late.rmsDeg, late.allGood && late.velocityKept };
+	};
+	auto strength = [](double percent) { return [percent](Session& s) { s.Filters(0, percent); }; };
+	auto lead = [](const Result& r) { return Vector3d((r.delivered.t - r.reported.t) * 1000.0); }; // mm
+
+	section("latency compensation without a head tracker: uses the delay measured by the calibration");
+	const Result off = play(measured, strength(0)), full = play(measured, strength(100));
+	expect(off.good && full.good, "every pose is delivered, headset and velocities untouched");
+	below("strength 0: the pose as reported (mm)", lead(off).norm(), 1e-6);
+	below("strength 100: position error, share of uncompensated", full.rmsMm / off.rmsMm, 0.4);
+	expect(lead(full).norm() > 5.0, "the controller is moved ahead");
+	below("rotation isn't compensated: no head tracker showed its axes (deg)", AngleDeg(full.delivered, full.reported), 1e-5);
+
+	section("latency compensation: strength");
+	below("50 % applies half of it (mm)", (lead(play(measured, strength(50))) - lead(full) * 0.5).norm(), 1e-6);
+	below("40 % until the overlay says otherwise (mm)", (lead(play(measured, [](Session&) { })) - lead(full) * 0.4).norm(), 1e-6);
+	below("more than 100 is 100 (mm)", (lead(play(measured, strength(250))) - lead(full)).norm(), 1e-6);
+	below("less than 0 is 0 (mm)", lead(play(measured, strength(-50))).norm(), 1e-6);
+	below("NaN is 0 (mm)", lead(play(measured, strength(std::numeric_limits<double>::quiet_NaN()))).norm(), 1e-6);
+
+	section("latency compensation: the measured delay");
+	protocol::SetHmdTracker command = measured;
+	command.calibrationLatencyValid = false;
+	below("none measured: no compensation (mm)", lead(play(command, strength(100))).norm(), 1e-6);
+	command = measured;
+	command.calibrationLatencyPos = 0.5;
+	const Result half = play(command, strength(100));
+	command.calibrationLatencyPos = 0.12;
+	below("longer than 120 ms is 120 ms (mm)", (lead(half) - lead(play(command, strength(100)))).norm(), 1e-6);
+	expect((lead(half) - lead(full)).norm() > 1.0, "which isn't what 50 ms gives");
+	command = measured;
+	command.followSlamHmd = false;
+	command.trackerID = HeadTracker;
+	{
+		// Override mode, where the calibration is all a lighthouse device gets.
+		Session s;
+		s.Filters(0, 100);
+		s.Calibrate(Controller, still.calibration);
+		s.driver->SetHmdTracker(measured);
+		s.driver->SetHmdTracker(command);
+		LateLighthouse late{ s, still };
+		double worst = 0.0;
+		for (int i = 0; i < 500; ++i)
+		{
+			fakeTicks += 4000;
+			late.t += 0.004;
+			const vr::DriverPose_t in = late.HandPose();
+			worst = Worse(worst, DistanceMm(s.World(Controller, in), still.calibration * WorldOf(in)));
+		}
+		below("override mode doesn't compensate (mm)", worst, 1e-6);
+	}
+
+	section("latency compensation: gaps in tracking");
+	{
+		Session s;
+		s.Filters(0, 100);
+		s.Calibrate(Controller, still.calibration);
+		s.driver->SetHmdTracker(measured);
+		LateLighthouse late{ s, still };
+		late.Run(5);
+		auto shift = [&](const vr::DriverPose_t& in) { return DistanceMm(s.World(Controller, in), uncompensated(in)); };
+		fakeTicks += 4000;
+		late.t += 0.004;
+		const double before = shift(late.HandPose());
+		expect(before > 5.0, "compensated while tracked");
+		vr::DriverPose_t lost = late.HandPose();
+		lost.result = vr::TrackingResult_Running_OutOfRange;
+		below("a pose without tracking isn't (mm)", shift(lost), 1e-6);
+		fakeTicks += 4000;
+		late.t += 0.004;
+		below("starts over when it is back, share of before", shift(late.HandPose()) / before, 0.25);
+		s.driver->SetHmdTracker(protocol::SetHmdTracker{});
+		const vr::DriverPose_t in = late.HandPose();
+		below("off with follow mode (mm)", DistanceMm(s.World(Controller, in), still.calibration * WorldOf(in)), 1e-6);
+	}
+}
+
+static void TestLatencyWithTracker()
+{
+	// Tilted, as on the back of a headstrap: turning the head then shows which axes its velocities are along.
+	const Rigid tilted = { Turn(80, 60, -5), Vector3d(-0.04, 0.0, 0.085) };
+	struct Result { double mm, deg; };
+	auto play = [](const Rigid& mount, bool deviceVelocities, double strength, auto after) {
+		Session s;
+		s.Filters(0, strength);
+		s.Calibrate(HeadTracker, SomeCalibration);
+		s.Calibrate(Controller, SomeCalibration);
+		LateLighthouse late{ s };
+		late.room.mount = mount;
+		late.headTracker = true;
+		late.deviceVelocities = deviceVelocities;
+		s.driver->SetHmdTracker(TrackerCommand(late.room, true));
+		late.Run(30);
+		late.Run(10);
+		expect(late.allGood && late.velocityKept, "every pose is delivered, headset and velocities untouched");
+		const Result r{ late.rmsMm, late.rmsDeg };
+		after(s, late);
+		return r;
+	};
+	auto nothing = [](Session&, LateLighthouse&) { };
+
+	section("latency compensation with a head tracker: learns the delay from it");
+	const Result off = play(tilted, false, 0, nothing);
+	const Result world = play(tilted, false, 100, [](Session& s, LateLighthouse& late) {
+		const protocol::DriverStatus st = s.Status();
+		below("learned rotation delay, off by (ms)", std::fabs(st.latencyMs - LateLighthouse::LagRot * 1000), 2.0);
+		below("learned position delay, off by (ms)", std::fabs(st.latencyPosMs - LateLighthouse::LagPos * 1000), 2.0);
+		below("the head tracker itself isn't compensated (mm)", late.worstTrackerMm, 5.0);
+		expect(s.Untouched(SlamController, late.HandPose()), "nor are uncalibrated devices");
+
+		protocol::SetHmdTracker without = TrackerCommand(late.room, true, vr::k_unTrackedDeviceIndexInvalid);
+		without.calibrationLatencyValid = true;
+		without.calibrationLatencyPos = LateLighthouse::LagPos;
+		without.calibrationLatencyRot = LateLighthouse::LagRot;
+		s.driver->SetHmdTracker(protocol::SetHmdTracker{});
+		s.driver->SetHmdTracker(without);
+		late.headTracker = false;
+		late.Run(5);
+		expect(late.allGood && late.velocityKept, "every pose is still delivered after switching to no head tracker");
+		// Rotation too, unlike in a session that never had a head tracker: the axes it showed are remembered.
+		const Quaterniond was = FromVr(late.reported.qRotation), is = FromVr(late.delivered.qRotation);
+		expect(was.angularDistance(is) * 180.0 / EIGEN_PI > 1.0, "and rotation is still compensated");
+	});
+	below("position error, share of uncompensated", world.mm / off.mm, 0.3);
+	below("rotation error, share of uncompensated", world.deg / off.deg, 0.3);
+
+	section("latency compensation with a head tracker: velocities along the device's axes");
+	const Result device = play(tilted, true, 100, nothing);
+	below("position error, share of uncompensated", device.mm / off.mm, 0.3);
+	below("rotation error, share of uncompensated", device.deg / off.deg, 0.3);
+
+	section("latency compensation with a head tracker: worn upright");
+	// Turning the head is then much the same along either axes. Undecided, only position is compensated.
+	const Result upright = play(Room{}.mount, false, 100, nothing);
+	below("position error, share of uncompensated", upright.mm / off.mm, 0.3);
+	below("rotation error stays (deg)", std::fabs(upright.deg - off.deg), 0.05);
+}
+
+static void TestHeadFilter()
+{
+	// Override mode, the same motion each time. `at` runs before each frame.
+	struct Frames { std::vector<vr::DriverPose_t> head; bool untouched; };
+	const oneeuro::Params params = { 1.5, 0.4, 0.7 }; // not the driver's defaults
+	auto filter = [](Session& s, bool enabled, const oneeuro::Params& p) {
+		protocol::SetOneEuro c{};
+		c.headEnabled = enabled;
+		c.head = { p.minCutoff, p.beta, p.dCutoff };
+		c.drift = { 3.0, 1.3, 0.6 };
+		s.driver->SetOneEuro(c);
+	};
+	auto play = [](bool follow, int frames, auto at) {
+		Session s;
+		Room room;
+		StartAlignment(s, room, follow);
+		protocol::SetHmdTracker c = TrackerCommand(room, follow);
+		c.enableAngularVelocity = true;
+		s.driver->SetHmdTracker(c);
+		Play p{ s, room };
+		Frames out{};
+		for (int i = 0; i < frames; ++i)
+		{
+			at(i, s, p, c);
+			p.Frame();
+			out.head.push_back(p.headOut);
+		}
+		out.untouched = p.headsetUntouched;
+		return out;
+	};
+	// What the filter should make of the unfiltered run.
+	struct Reference
+	{
+		oneeuro::Quat r;
+		oneeuro::Vec3 t;
+		bool primed = false;
+		explicit Reference(const oneeuro::Params& p) { r.params = t.params = p; }
+		Rigid Next(const vr::DriverPose_t& p, double dt = 0.011111)
+		{
+			if (!primed) dt = 1.0 / 90.0;
+			primed = true;
+			const vr::HmdQuaternion_t q = r.filter(p.qRotation, dt);
+			const vr::HmdVector3d_t v = t.filter({ p.vecPosition[0], p.vecPosition[1], p.vecPosition[2] }, dt);
+			return { FromVr(q), Vector3d(v.v[0], v.v[1], v.v[2]) };
+		}
+	};
+	auto difference = [](const Rigid& a, const Rigid& b) { return Worse(DistanceMm(a, b), AngleDeg(a, b)); };
+	const int Second = 90;
+
+	section("head filter: override mode");
+	const Frames plain = play(false, 4 * Second, [](int, Session&, Play&, protocol::SetHmdTracker&) { });
+	{
+		const Frames on = play(false, 4 * Second, [&](int i, Session& s, Play&, protocol::SetHmdTracker&) {
+			if (i == 0) filter(s, true, params);
+			if (i == 2 * Second) filter(s, false, params);
+			if (i == 3 * Second) filter(s, true, params);
+		});
+		// The first pose, and those after a reset, have to come out as they went in.
+		Reference want(params);
+		double worst = 0, worstOff = 0, lag = 0;
+		for (int i = 0; i < 4 * Second; ++i)
+		{
+			if (i == 3 * Second) want = Reference(params);
+			const Rigid got = WorldOf(on.head[i]), in = WorldOf(plain.head[i]);
+			if (i >= 2 * Second && i < 3 * Second) { worstOff = Worse(worstOff, difference(got, in)); continue; }
+			worst = Worse(worst, difference(got, want.Next(plain.head[i])));
+			lag = Worse(lag, DistanceMm(got, in));
+		}
+		below("filters rotation and position with the overlay's parameters (mm, deg)", worst, 1e-5);
+		expect(lag > 1.0, "which does change the pose");
+		below("off: passes straight through (mm, deg)", worstOff, 1e-5);
+		expect(on.untouched == false, "it's the headset that moves");
+
+		// The reported angular velocity is that of the filtered head.
+		oneeuro::Vec3 turning;
+		turning.params = { 8.0, 1.0, 1.0 };
+		double worstTurn = 0;
+		for (int i = 1; i < 2 * Second; ++i)
+		{
+			const vr::HmdVector3d_t w = turning.filter(quaternionAngularVelocity(on.head[i].qRotation, on.head[i - 1].qRotation, 0.011111), 0.011111);
+			worstTurn = Worse(worstTurn, (FromVr(on.head[i].vecAngularVelocity) - FromVr(w.v)).norm());
+		}
+		below("angular velocity comes from the filtered rotation (rad/s)", worstTurn, 1e-6);
+	}
+	{
+		// Turning the head tracker off also restarts the tracker's position filter, so this has its own unfiltered run.
+		auto restart = [&](bool enabled) {
+			return play(false, 2 * Second, [&, enabled](int i, Session& s, Play&, protocol::SetHmdTracker& c) {
+				if (i == 0) filter(s, enabled, params);
+				if (i != Second) return;
+				s.driver->SetHmdTracker(protocol::SetHmdTracker{});
+				s.driver->SetHmdTracker(c);
+			});
+		};
+		const Frames off = restart(false), on = restart(true);
+		below("starts over with the head tracker (mm, deg)", difference(WorldOf(on.head[Second]), WorldOf(off.head[Second])), 1e-5);
+		expect(difference(WorldOf(on.head[Second - 1]), WorldOf(off.head[Second - 1])) > 1.0, "having lagged just before");
+	}
+	{
+		const Frames on = play(false, Second, [&](int i, Session& s, Play&, protocol::SetHmdTracker&) { if (i == 0) filter(s, true, { 0.0, -1.0, 0.0 }); });
+		Reference want({ 0.01, 0.0, 0.01 });
+		double worst = 0;
+		for (int i = 0; i < Second; ++i) worst = Worse(worst, difference(WorldOf(on.head[i]), want.Next(plain.head[i])));
+		below("parameters that would freeze it are raised (mm, deg)", worst, 1e-5);
+	}
+
+	section("head filter: losing the head tracker");
+	{
+		auto lose = [&](bool enabled) {
+			return play(false, 6 * Second, [&, enabled](int i, Session& s, Play& p, protocol::SetHmdTracker&) {
+				if (i == 0) filter(s, enabled, params);
+				p.trackerResult = i >= 3 * Second && i < 5 * Second ? vr::TrackingResult_Running_OutOfRange : vr::TrackingResult_Running_OK;
+			});
+		};
+		const Frames off = lose(false), on = lose(true);
+		Reference want(params);
+		for (int i = 0; i < 3 * Second; ++i) want.Next(off.head[i]);
+		// Not reset by the loss: it carries on from where the head was, and glides to where it is now.
+		const Rigid back = WorldOf(on.head[5 * Second]), truth = WorldOf(off.head[5 * Second]);
+		below("carries on from before the loss, as if 0.1 s had passed (mm, deg)", difference(back, want.Next(off.head[5 * Second], 0.1)), 1e-5);
+		std::printf("     first pose back is %.1f mm and %.2f deg off\n", DistanceMm(back, truth), AngleDeg(back, truth));
+	}
+
+	section("head filter: follow mode");
+	const Frames follow = play(true, 2 * Second, [&](int i, Session& s, Play&, protocol::SetHmdTracker&) { if (i == 0) filter(s, true, params); });
+	expect(follow.untouched, "the headset's own pose is never filtered");
+}
+
 int main()
 {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -903,6 +1337,9 @@ int main()
 	TestOverrideMode();
 	TestOverrideModeTrackerNeverSeen();
 	TestSmoothing();
+	TestLatencyWithoutTracker();
+	TestLatencyWithTracker();
+	TestHeadFilter();
 
 	section("test isolation");
 	expect(appDataLookups > 0, "the provider's folder lookups come to the test's fake");
