@@ -63,7 +63,7 @@ CameraState State() {
 }
 // A standalone QuestLHSync replaces the built-in cameras whenever it loads. Upstream SpaceSync only counts if it was
 // here first, so that they never started (Init).
-InitReason Reason() { return CurrentYield() == alignment::Yield::StandaloneQuestLHSync ? InitReason::Loaded : reason.load(); }
+InitReason Reason() { return alignment::StandaloneQuestLHSyncLoaded() ? InitReason::Loaded : reason.load(); }
 void DisableEffects() { if (started) EngineEnabled(false); }
 void Init(vr::IVRDriverContext* ctx) {
   vr::EVRSettingsError error;

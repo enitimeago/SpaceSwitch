@@ -13,6 +13,7 @@
 #include <future>
 #include <memory>
 #include <new>
+#include <vector>
 
 IPCServer::~IPCServer() { }
 void IPCServer::Run() { }
@@ -115,7 +116,7 @@ namespace alignment
 	static void Reset()
 	{
 		method = Method::Automatic;
-		profilePending = upstreamLoaded = upstreamLogged = standaloneLogged = false;
+		profilePending = upstreamLoaded = upstreamLogged = standaloneLoaded = false;
 		externalFence.~ExternalLoadFence();
 		new (&externalFence) qlhs::ExternalLoadFence;
 		qlhs::Reset();
@@ -133,15 +134,15 @@ static OtherDriver otherDrivers[] = {
 	// Cameras aren't the reason for yielding here, so their own state stays as it was.
 	{ "upstream SpaceSync", "", protocol::YieldReason::UpstreamSpaceSync, qlhs::InitReason::Running },
 };
-static HMODULE loaded = nullptr;
+static std::vector<HMODULE> loaded;
 static void Load(const OtherDriver& other)
 {
-	loaded = LoadLibraryA(other.dll.c_str()); // found beside the test, as on Windows Bazel makes no runfiles folder
-	if (loaded) return;
+	const HMODULE dll = LoadLibraryA(other.dll.c_str()); // found beside the test, as on Windows Bazel makes no runfiles folder
+	if (dll) { loaded.push_back(dll); return; }
 	std::printf("     %s: error %lu\n", other.dll.c_str(), GetLastError());
 	expect(false, "the other driver's DLL loads, after the fence was stopped");
 }
-static void Unload() { if (loaded) FreeLibrary(loaded); loaded = nullptr; }
+static void Unload() { for (HMODULE dll : loaded) FreeLibrary(dll); loaded.clear(); }
 
 // --- A SteamVR session ---
 
@@ -382,6 +383,40 @@ static void TestTakeover()
 	}
 }
 
+static void TestBothOtherDrivers()
+{
+	// The two answer different questions: the yield reason names the driver to blame, upstream SpaceSync if both are
+	// there, while the camera state remembers whether a standalone QuestLHSync has replaced the built-in cameras.
+	const auto& standalone = otherDrivers[0];
+	const auto& upstream = otherDrivers[1];
+	section("both other drivers load: standalone QuestLHSync, then upstream SpaceSync");
+	{
+		Session s;
+		engine->holding = true;
+		s.Send(Controller);
+		Load(standalone);
+		s.Send(Controller);
+		Load(upstream);
+		const auto status = s.Status();
+		expect(status.yieldReason == upstream.yield, "upstream SpaceSync is named");
+		expect(status.cameraInitReason == int(qlhs::InitReason::Loaded), "cameras still count as replaced");
+		expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::External), "poses are left alone");
+	}
+	section("both other drivers load: upstream SpaceSync, then standalone QuestLHSync");
+	{
+		Session s;
+		engine->holding = true;
+		s.Send(Controller);
+		Load(upstream);
+		s.Send(Controller);
+		Load(standalone);
+		const auto status = s.Status();
+		expect(status.yieldReason == upstream.yield, "upstream SpaceSync is still named");
+		expect(status.cameraInitReason == int(qlhs::InitReason::Running), "camera state stays as it was");
+		expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::External), "poses are left alone");
+	}
+}
+
 static void TestHandOff()
 {
 	section("Automatic: from Lighthouse to cameras and back");
@@ -561,6 +596,7 @@ int main(int argc, char** argv)
 	TestOnePass();
 	TestNoPass();
 	TestTakeover();
+	TestBothOtherDrivers();
 	TestHandOff();
 	TestHeadsetChange();
 	TestEffects();

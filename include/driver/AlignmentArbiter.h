@@ -16,6 +16,9 @@ Owner CurrentOwner();
 // standalone QuestLHSync: two drivers rewriting the same poses would fight, so SpaceSwitch yields entirely.
 Yield CurrentYield();
 bool ExternalLoaded();
+// Whether a standalone QuestLHSync was found this session (latched), even if upstream SpaceSync came later and is the
+// one CurrentYield names.
+bool StandaloneQuestLHSyncLoaded();
 // From now on stops the camera effects while another driver's DLL is still loading, before it runs. Call once.
 // False if Windows won't tell us about DLL loads.
 bool WatchForOtherDrivers();

@@ -16,7 +16,7 @@ std::atomic<Method> method{Method::Automatic};
 std::atomic<bool> profilePending{false};
 std::atomic<bool> upstreamLoaded{false};
 std::atomic<bool> upstreamLogged{false};
-std::atomic<bool> standaloneLogged{false};
+std::atomic<bool> standaloneLoaded{false};
 }
 void SetMethod(Method value) { method = value; }
 void SetProfilePending(bool pending) {
@@ -43,13 +43,17 @@ Yield CurrentYield() {
   // The stopped fence is the latch here.
   if (externalFence.Stopped() || GetModuleHandleW(L"driver_questlhsync.dll")) {
     externalFence.Stop([] { qlhs::EngineStopEffects(); });
-    if (!standaloneLogged.exchange(true))
+    if (!standaloneLoaded.exchange(true))
       LOG("QuestLHSync embedded: standalone DLL loaded; internal alignment and status publication stopped");
     return Yield::StandaloneQuestLHSync;
   }
   return Yield::None;
 }
 bool ExternalLoaded() { return CurrentYield() != Yield::None; }
+bool StandaloneQuestLHSyncLoaded() {
+  CurrentYield(); // looks for it
+  return standaloneLoaded;
+}
 bool WatchForOtherDrivers() {
   static qlhs::StandaloneWatchContext watch{&externalFence, &qlhs::EngineStopEffects, nullptr, &upstreamLoaded};
   return qlhs::WatchDllLoads(&watch);
