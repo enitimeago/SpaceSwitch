@@ -34,8 +34,9 @@ public:
 	void SetUniverseLock(const protocol::SetUniverseLock &cmd);
 	// Fills in everything but the ownership and camera fields, which are the host's.
 	void GetStatus(protocol::DriverStatus &status);
-	// Sets current to next. Drops the alignment if that is a change, or if the headset changed.
-	void ChangeOwner(alignment::Owner &current, alignment::Owner next, bool changedHeadset);
+	// The host calls this when the poses change hands, or the headset changes, which can leave the owner the same.
+	// Either way the alignment is dropped until the overlay sends it again. owns: whether this engine has them now.
+	void OwnershipChanged(bool owns, bool changedHeadset);
 	void HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
 
 private:

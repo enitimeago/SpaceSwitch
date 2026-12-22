@@ -14,19 +14,14 @@ int main() {
      method == Method::Cameras ? Owner::Nobody : Owner::SpaceSync;
    check(Decide(s)==want);
  }
- for (auto before : {Owner::Nobody, Owner::SpaceSync, Owner::Camera, Owner::External})
- for (auto after : {Owner::Nobody, Owner::SpaceSync, Owner::Camera, Owner::External})
-   check(ResetSpaceSync(before, after) == (before != after));
  Inputs s;
- auto previous = Decide(s);
- check(previous==Owner::SpaceSync);
+ check(Decide(s)==Owner::SpaceSync);
  s.connecting=true; check(Decide(s)==Owner::Camera);
- check(ResetSpaceSync(previous,Decide(s))); previous=Decide(s);
  s.holding=true; s.connecting=false; // Pause, then lost link: holding wins.
- check(Decide(s)==Owner::Camera); check(!ResetSpaceSync(previous,Decide(s)));
- s.external=true; check(Decide(s)==Owner::External); check(ResetSpaceSync(previous,Decide(s)));
- previous=Decide(s); s.external=false; s.holding=false;
- check(Decide(s)==Owner::SpaceSync); check(ResetSpaceSync(previous,Decide(s)));
+ check(Decide(s)==Owner::Camera);
+ s.external=true; check(Decide(s)==Owner::External);
+ s.external=false; s.holding=false;
+ check(Decide(s)==Owner::SpaceSync);
  s.method=Method::Cameras; check(Decide(s)==Owner::Nobody);
  s.holding=true; check(Decide(s)==Owner::Camera);
  s.enabled=false; check(Decide(s)==Owner::Nobody);
@@ -38,39 +33,23 @@ int main() {
  s.method = Method::Cameras; check(Decide(s) == Owner::Camera);
  s.enabled = false; check(Decide(s) == Owner::Nobody);
  s.method = Method::Automatic; check(Decide(s) == Owner::SpaceSync);
- // Exercise the production transition operation and actual OneEuro filters.
+ // What a hand-off clears, on actual OneEuro filters. When it does is covered in driver_pose_path_test.
  struct Transform { bool enabled = true; double translation = 42; };
  Transform transforms[2];
  DeviceFilter filters[2];
- Owner owner = Owner::SpaceSync;
- bool otherState = true;
  for (auto& f : filters) {
    f.valid = true;
    for (auto* v : {&f.translationFilter, &f.velocityFilter, &f.angularVelocityFilter,
                    &f.accelerationFilter, &f.angularAccelerationFilter}) v->filter({0,0,0}, .1);
    f.rotationFilter.filter({1,0,0,0}, .1);
  }
- ChangeOwner(owner, Owner::Camera, transforms, filters, [&] { otherState = false; });
- check(!otherState);
+ ClearPoseState(transforms, filters);
  for (auto& t : transforms) check(!t.enabled);
  for (auto& f : filters) {
    check(!f.valid && !f.rotationFilter.initialized);
    for (auto* v : {&f.translationFilter, &f.velocityFilter, &f.angularVelocityFilter,
                    &f.accelerationFilter, &f.angularAccelerationFilter}) check(!v->initialized);
  }
- // Commands received while camera owns must also be cleared at the return.
- transforms[0].enabled = true;
- filters[0].translationFilter.filter({0,0,0}, .1);
- ChangeOwner(owner, Owner::SpaceSync, transforms, filters, [] {});
- check(!transforms[0].enabled);
- transforms[0].enabled = true; // Fresh command after the hand-off.
- check(filters[0].translationFilter.filter({1,0,0}, .1).v[0] == 1);
- ChangeOwner(owner, Owner::SpaceSync, transforms, filters, [] { check(false); });
- check(transforms[0].enabled); // Stable owner keeps current state.
- // A new headset must clear the prior profile even with the same owner.
- filters[0].translationFilter.filter({42,0,0}, .1);
- ChangeOwner(owner, Owner::SpaceSync, transforms, filters, [] {}, true);
- check(!transforms[0].enabled);
- check(filters[0].translationFilter.filter({1,0,0}, .1).v[0] == 1);
+ check(filters[0].translationFilter.filter({1,0,0}, .1).v[0] == 1); // Starts afresh, not from the old value.
  std::puts("ownership table and transitions passed");
 }

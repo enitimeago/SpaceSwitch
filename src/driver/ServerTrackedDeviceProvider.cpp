@@ -136,6 +136,7 @@ void ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t&
  auto owner = alignment::CurrentOwner();
  if (owner != alignment::Owner::External && !headsetIdentity.pending) owner = qlhs::Pose(id, pose);
  // Identity changes reset state even when the alignment owner stays SpaceSync.
- lighthouse.ChangeOwner(poseOwner, owner, changedHeadset);
+ if (owner != poseOwner || changedHeadset) lighthouse.OwnershipChanged(owner == alignment::Owner::SpaceSync, changedHeadset);
+ poseOwner = owner;
  if (owner == alignment::Owner::SpaceSync) lighthouse.HandleDevicePoseUpdated(id, pose);
 }

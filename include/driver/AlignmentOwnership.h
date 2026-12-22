@@ -26,5 +26,4 @@ constexpr bool CameraEffectsEnabled(bool requested, bool off, Owner effectiveOwn
 // Gravity levelling only feeds the camera fit and never moves a device, so it
 // follows its setting rather than the owner. Off: wired headset or shutdown.
 constexpr bool GravityEnabled(bool setting, bool off) { return setting && !off; }
-constexpr bool ResetSpaceSync(Owner before, Owner after) { return before != after; }
 }

@@ -1016,18 +1016,17 @@ void LighthouseEngine::NoteTrackerState(bool trackerOK, bool usingSlam, const vr
 	st.lastResult = tp.eTrackingResult;
 }
 
-void LighthouseEngine::ChangeOwner(alignment::Owner& current, alignment::Owner next, bool changedHeadset)
+void LighthouseEngine::OwnershipChanged(bool owns, bool changedHeadset)
 {
- alignment::ChangeOwner(current, next, transforms, deviceFilters, [&] {
-   protocol::SetHmdTracker off{};
-   off.enabled = false;
-   SetHmdTracker(off);
-   noTrackerKeep.valid = false;
-   stayWanted = false;
-   stayRunning = false;
-   if (changedHeadset) universeLock.SetEnabled(false);
-   universeLock.SetEnabled(next == alignment::Owner::SpaceSync);
- }, changedHeadset);
+	alignment::ClearPoseState(transforms, deviceFilters);
+	protocol::SetHmdTracker off{};
+	off.enabled = false;
+	SetHmdTracker(off);
+	noTrackerKeep.valid = false;
+	stayWanted = false;
+	stayRunning = false;
+	if (changedHeadset) universeLock.SetEnabled(false);
+	universeLock.SetEnabled(owns);
 }
 
 void LighthouseEngine::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t& pose)
