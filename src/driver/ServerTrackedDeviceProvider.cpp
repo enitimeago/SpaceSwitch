@@ -101,7 +101,7 @@ bool ServerTrackedDeviceProvider::ObserveHeadset() {
  }
  qlhs::HeadsetObserved(serialOK ? serial : std::string(), changed);
  if (changed) headsetResetPending = true;
- qlhs::SetProfilePending(headsetIdentity.pending);
+ alignment::SetProfilePending(headsetIdentity.pending);
  return changed;
 }
 void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
@@ -110,9 +110,9 @@ void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPo
  // Any NUL ends the serial: debug builds of strncpy_s fill the rest of the buffer with 0xFE.
  if (!std::memchr(policy.serial, 0, sizeof policy.serial) || !headsetIdentity.Accepts(policy.serial)) return;
  if ((unsigned)policy.method > 2) return;
- qlhs::SetMethod(static_cast<alignment::Method>(policy.method));
+ alignment::SetMethod(static_cast<alignment::Method>(policy.method));
  headsetIdentity.pending = false;
- qlhs::SetProfilePending(false);
+ alignment::SetProfilePending(false);
 }
 static_assert(int(protocol::YieldReason::StandaloneQuestLHSync) == int(alignment::Yield::StandaloneQuestLHSync) &&
 	int(protocol::YieldReason::UpstreamSpaceSync) == int(alignment::Yield::UpstreamSpaceSync), "YieldReason mirrors alignment::Yield");
@@ -120,8 +120,8 @@ static_assert(int(protocol::YieldReason::StandaloneQuestLHSync) == int(alignment
 void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- status.yieldReason = static_cast<protocol::YieldReason>(qlhs::CurrentYield());
- status.alignmentOwner = static_cast<protocol::AlignmentOwner>(qlhs::CurrentOwner());
+ status.yieldReason = static_cast<protocol::YieldReason>(alignment::CurrentYield());
+ status.alignmentOwner = static_cast<protocol::AlignmentOwner>(alignment::CurrentOwner());
  status.cameraInitReason = static_cast<int>(qlhs::Reason());
  status.cameraRestartRequired = qlhs::RestartRequired();
  lighthouse.GetStatus(status);
@@ -133,7 +133,7 @@ void ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t&
  if (shuttingDown) return;
  ObserveHeadset();
  bool changedHeadset = headsetResetPending; headsetResetPending = false;
- auto owner = qlhs::CurrentOwner();
+ auto owner = alignment::CurrentOwner();
  if (owner != alignment::Owner::External && !headsetIdentity.pending) owner = qlhs::Pose(id, pose);
  // Identity changes reset state even when the alignment owner stays SpaceSync.
  lighthouse.ChangeOwner(poseOwner, owner, changedHeadset);

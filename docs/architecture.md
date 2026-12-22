@@ -6,7 +6,7 @@ still differs:
 
 - **Host:** SteamVR driver provider, hooks, IPC (`Protocol.h`), headset identity, profiles
   (`ProfileStore.cpp`, on the registry through `Configuration.cpp`) and pose ownership
-  arbitration (`AlignmentOwnership.h`).
+  arbitration (`AlignmentArbiter.{h,cpp}`, on the rules in `AlignmentOwnership.h`).
 - **Engines:**
   - *Lighthouse calibration* derived from SpaceSync: vendored driver math under a SpaceSwitch-owned
     driver engine (`LighthouseEngine.{h,cpp}`), plus a SpaceSwitch-owned overlay calibration solver
@@ -22,8 +22,6 @@ Update this list as the restructure lands.
 
 - The host (`ServerTrackedDeviceProvider`) calls `LighthouseEngine` and `qlhs::` directly. There is no
   shared engine interface yet.
-- The host doesn't decide who owns the poses: that, the selected method and the check for other drivers
-  are still in the camera adapter (`QuestLHSyncEmbedded.cpp`).
 - Some names still refer to projects, such as `Owner::SpaceSync` in `AlignmentOwnership.h`.
 - Status is still pieced together from `alignmentOwner`, `yieldReason` and `cameraInitReason`, and the
   UI still shows cameras as a tab beside Calibration.

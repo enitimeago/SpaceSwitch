@@ -7,7 +7,7 @@
 // that here too. Compiled separately it would use the real ones.
 //
 // The camera engine and the ownership decision are faked together, unless REAL_CAMERA_ADAPTER is defined: then the
-// real adapter (QuestLHSyncEmbedded.cpp) is compiled in too, and the test supplies the engine below it (qlhs::Engine*).
+// real ones (AlignmentArbiter.cpp, QuestLHSyncEmbedded.cpp) are compiled in too, and the test supplies the engine below it (qlhs::Engine*).
 //
 // IPCServer is left to the test: a stub where the pipe doesn't matter, the real one otherwise.
 // Logging goes to NUL, or to stdout when DRIVER_TEST_LOG is set. A test may open LogFile itself first.
@@ -44,7 +44,7 @@ static HMODULE HookedModuleHandle(const wchar_t* name)
 	return GetModuleHandleW(name);
 }
 #define GetModuleHandleW HookedModuleHandle
-// The adapter watches for DLL loads until the process exits, as there is one adapter per vrserver. A test has many, so
+// The arbiter watches for DLL loads until the process exits, as there is one per vrserver. A test has many, so
 // it ends each one's watch with StopWatchingDllLoads.
 static qlhs::StandaloneWatchContext* dllWatch = nullptr;
 static int dllWatches = 0;
@@ -76,6 +76,7 @@ static bool StopWatchingDllLoads()
 #include "src/driver/LighthouseEngine.cpp"
 #include "src/driver/ServerTrackedDeviceProvider.cpp"
 #ifdef REAL_CAMERA_ADAPTER
+#include "src/driver/AlignmentArbiter.cpp"
 #include "src/driver/QuestLHSyncEmbedded.cpp"
 #undef GetModuleHandleW
 #undef WatchDllLoads
@@ -104,7 +105,7 @@ bool EnsurePoseHooks(vr::IVRDriverContext*) { return true; }
 void DisableHooks() { }
 
 #ifndef REAL_CAMERA_ADAPTER
-// The camera engine and everything that decides who owns the poses.
+// The camera engine and everything that decides who owns the poses. The test sets the owner.
 namespace qlhs
 {
 	static alignment::Owner owner;
@@ -119,22 +120,28 @@ namespace qlhs
 		poseCalls = 0;
 	}
 
+}
+namespace alignment
+{
+	void SetMethod(Method m) { qlhs::method = m; }
+	void SetProfilePending(bool p) { qlhs::profilePending = p; }
+	Owner CurrentOwner() { return GateProfile(qlhs::owner, qlhs::profilePending); }
+	Yield CurrentYield() { return qlhs::owner == Owner::External ? Yield::StandaloneQuestLHSync : Yield::None; }
+}
+namespace qlhs
+{
 	void Init(vr::IVRDriverContext*) { }
 	void Cleanup() { }
 	void RunFrame() { }
-	void SetMethod(alignment::Method m) { method = m; }
-	void SetProfilePending(bool p) { profilePending = p; }
 	void HeadsetObserved(const std::string&, bool) { }
 	bool RestartRequired() { return false; }
 	InitReason Reason() { return InitReason::Running; }
-	alignment::Owner CurrentOwner() { return alignment::GateProfile(owner, profilePending); }
-	alignment::Yield CurrentYield() { return owner == alignment::Owner::External ? alignment::Yield::StandaloneQuestLHSync : alignment::Yield::None; }
 	// When cameras own the poses, moves everything up 10 m, which nothing else here does.
 	alignment::Owner Pose(uint32_t, vr::DriverPose_t& pose)
 	{
 		++poseCalls;
-		if (CurrentOwner() == alignment::Owner::Camera) pose.vecWorldFromDriverTranslation[1] += 10.0;
-		return CurrentOwner();
+		if (alignment::CurrentOwner() == alignment::Owner::Camera) pose.vecWorldFromDriverTranslation[1] += 10.0;
+		return alignment::CurrentOwner();
 	}
 }
 #endif

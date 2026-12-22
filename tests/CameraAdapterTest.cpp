@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Characterization tests for how cameras share the poses with Lighthouse calibration: the real host, Lighthouse
-// engine and camera adapter (QuestLHSyncEmbedded.cpp), over a fake QuestLHSync. DriverPosePathTest fakes the adapter
-// and with it the ownership decision, so what decides the owner is covered only here.
+// How cameras share the poses with Lighthouse calibration: the real host, ownership decision (AlignmentArbiter.cpp),
+// Lighthouse engine and camera adapter (QuestLHSyncEmbedded.cpp), over a fake QuestLHSync. DriverPosePathTest fakes
+// the decision and the adapter, so what decides the owner is covered only here.
 //
 // Another driver takes over by loading a DLL with its name, at an exact point of a pose, on the same thread.
 
@@ -70,10 +70,10 @@ namespace qlhs
 		engine->stopped = true;
 	}
 	void EngineRunFrame() { ++engine->frames; }
-	alignment::Inputs EngineState()
+	CameraState EngineState()
 	{
 		std::lock_guard<std::recursive_mutex> l(engine->mutex);
-		return { true, false, SelectedMethod(), engine->connecting, engine->hiding, engine->holding && !engine->off };
+		return { true, engine->connecting, engine->hiding, engine->holding && !engine->off };
 	}
 	std::recursive_mutex& EngineMutex() { return engine->mutex; }
 	// Like QuestLHSync's: the headset's own pose only feeds the solver. Lighthouse devices are aligned (here: moved up
@@ -103,16 +103,22 @@ namespace qlhs
 	void EngineStopEffects() noexcept { EngineSetEffects(false, false); }
 	bool EngineBoundHeadset(std::string& serial) { serial = engine->bound; return engine->looked; }
 
-	// A freshly loaded adapter. Its state is global, as there is one per vrserver.
 	static void Reset()
 	{
 		reason = InitReason::Stopped;
-		started = false;
-		enabled = true;
+		started = restartRequired = false;
+	}
+}
+namespace alignment
+{
+	// A freshly loaded arbiter and adapter. Their state is global, as there is one of each per vrserver.
+	static void Reset()
+	{
 		method = Method::Automatic;
-		restartRequired = profilePending = upstreamLoaded = upstreamLogged = false;
+		profilePending = upstreamLoaded = upstreamLogged = standaloneLogged = false;
 		externalFence.~ExternalLoadFence();
-		new (&externalFence) ExternalLoadFence;
+		new (&externalFence) qlhs::ExternalLoadFence;
+		qlhs::Reset();
 	}
 }
 
@@ -150,7 +156,7 @@ static vr::DriverPose_t MakePose()
 }
 static const vr::DriverPose_t In = MakePose();
 
-// One at a time: the adapter's state is global.
+// One at a time: the arbiter's and the adapter's state is global.
 struct Session
 {
 	FakeSteamVR steamvr;
@@ -162,7 +168,7 @@ struct Session
 		engine = std::make_unique<FakeEngine>();
 		engine->looked = true;
 		engine->bound = steamvr.serial;
-		qlhs::Reset();
+		alignment::Reset();
 		steamvr.settings.cameras = cameras;
 		if (already) { beforeOurs = true; Load(*already); beforeOurs = false; }
 		fakeTicks += 1000000;
@@ -340,12 +346,15 @@ static void TestTakeover()
 			engine->holding = true;
 			s.Send(Controller);
 			vr::DriverPose_t pose = In;
-			onDriverLookup = [&] { if (ByCameras(pose)) { onDriverLookup = nullptr; Load(other); } };
+			int before = 0, after = 0;
+			onDriverLookup = [&] { ++(ByCameras(pose) ? after : before); };
 			const Owner owner = qlhs::Pose(Controller, pose);
-			expect(loaded && ByCameras(pose), "after the pose is written: that pose keeps the camera alignment");
-			// Wrong, but harmless: it looks up the owner again after writing. This pose was the cameras'.
-			expect(owner == Owner::External, "its owner is reported as the other driver (known, to be fixed)");
-			expect(!engine->relations && !engine->gravity, "effects are off");
+			onDriverLookup = nullptr;
+			expect(ByCameras(pose) && owner == Owner::Camera, "a pose the cameras wrote is reported as theirs");
+			// So that a driver loading after the write can't change whose pose it was.
+			expect(before > 0 && after == 0, "once it is written, nothing asks about other drivers again");
+			Load(other);
+			expect(!engine->relations && !engine->gravity, "one that loads now: effects are off");
 			expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::External), "the next pose is left alone");
 		}
 		{
@@ -526,7 +535,7 @@ static void TestLocks()
 		asked = std::async(std::launch::async, [] {
 			std::lock_guard<std::recursive_mutex> l(engine->mutex);
 			qlhs::EngineEnabled(true);
-			return qlhs::CurrentOwner();
+			return alignment::CurrentOwner();
 		});
 		answered = asked.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
 	});

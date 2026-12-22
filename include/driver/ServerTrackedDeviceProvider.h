@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AlignmentArbiter.h"
 #include "IPCServer.h"
 #include "LighthouseEngine.h"
 #include "QuestLHSyncEmbedded.h"
