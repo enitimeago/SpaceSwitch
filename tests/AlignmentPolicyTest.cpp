@@ -21,7 +21,7 @@ static void deliveryBoundary() {
   std::vector<int> delivered;
   int current = 1;
   std::thread old([&] {
-   DeliverPose(mutex, 0, [&](int& pose) { pose = current; return true; }, [&](int pose) {
+   DeliverPose(mutex, 0, [&](int& pose) { pose = current; }, [&](int pose) {
     routed = true;
     wait(release);
     delivered.push_back(pose);
@@ -35,13 +35,16 @@ static void deliveryBoundary() {
    guard.lock();
    check(delivered.size() == 1 && delivered[0] == 1);
    current = transition == 0 ? 2 : 3;
-   DeliverPose(mutex, 0, [&](int& pose) { pose = current; return true; },
+   DeliverPose(mutex, 0, [&](int& pose) { pose = current; },
     [&](int pose) { delivered.push_back(pose); });
   });
   wait(attempted); release = true;
   old.join(); handoff.join();
   check(delivered.size() == 2 && delivered[0] == 1 && delivered[1] == current);
-  DeliverPose(mutex, 0, [](int&) { return false; }, [](int) { check(false); });
+  // A pose that routing leaves alone is delivered too, once.
+  int untouched = 0;
+  DeliverPose(mutex, 7, [](int&) {}, [&](int pose) { check(pose == 7); ++untouched; });
+  check(untouched == 1);
  }
 }
 int main() {

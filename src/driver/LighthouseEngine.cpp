@@ -1030,10 +1030,10 @@ void LighthouseEngine::ChangeOwner(alignment::Owner& current, alignment::Owner n
  }, changedHeadset);
 }
 
-bool LighthouseEngine::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t& pose)
+void LighthouseEngine::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t& pose)
 {
 	if (openVRID >= vr::k_unMaxTrackedDeviceCount)
-		return true;
+		return;
 
 	{
 		LARGE_INTEGER probeNow;
@@ -1513,7 +1513,7 @@ bool LighthouseEngine::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose
 				}
 
 				NoteTrackerState(trackerOK, true, tpLog, quaternionYawDeg(ts.rotation), relativeYawValid, relativeYaw);
-				return true;
+				return;
 			}
 
 			vr::PropertyContainerHandle_t container = vr::VRProperties()->TrackedDeviceToPropertyContainer(openVRID);
@@ -1711,6 +1711,4 @@ bool LighthouseEngine::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose
 			ApplyDrift(pose);
 		}
 	}
-
-	return true;
 }

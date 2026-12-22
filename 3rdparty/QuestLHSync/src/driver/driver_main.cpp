@@ -899,10 +899,10 @@ void EngineStopEffects() noexcept {
   if (auto* g = g_effect_gravity.load()) g->SetEnabled(false);
   if (auto* r = g_effect_rel.load()) r->SetEnabled(false);
 }
-PoseResult EnginePose(uint32_t id, vr::DriverPose_t &p) {
+alignment::Owner EnginePose(uint32_t id, vr::DriverPose_t &p) {
   std::lock_guard<std::recursive_mutex> l(g_embedded_m);
-  if (ExternalLoaded()) { EngineEnabled(false); return {alignment::Owner::External, false, true}; }
-  if (RestartRequired()) return {CurrentOwner(), false, true};
+  if (ExternalLoaded()) { EngineEnabled(false); return alignment::Owner::External; }
+  if (RestartRequired()) return CurrentOwner();
   // Feed raw samples even while searching; only the owner may publish a changed pose.
   auto candidate = p;
   bool changed = Apply(id, candidate);
@@ -910,8 +910,8 @@ PoseResult EnginePose(uint32_t id, vr::DriverPose_t &p) {
   EngineEnabled(owns);
   if (!externalFence.CommitIfRunning([&] {
     if (owns && changed) p = candidate;
-  })) return {alignment::Owner::External, false, true};
-  return {CurrentOwner(), owns && changed, true};
+  })) return alignment::Owner::External;
+  return CurrentOwner();
 }
 }
 #else

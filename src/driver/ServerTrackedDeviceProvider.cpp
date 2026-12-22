@@ -127,18 +127,15 @@ void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
  lighthouse.GetStatus(status);
 }
 
-bool ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
+void ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- if (shuttingDown) return true;
+ if (shuttingDown) return;
  ObserveHeadset();
  bool changedHeadset = headsetResetPending; headsetResetPending = false;
  auto owner = qlhs::CurrentOwner();
- auto camera = owner == alignment::Owner::External || headsetIdentity.pending
-   ? qlhs::PoseResult{owner, false, true} : qlhs::Pose(id, pose);
+ if (owner != alignment::Owner::External && !headsetIdentity.pending) owner = qlhs::Pose(id, pose);
  // Identity changes reset state even when the alignment owner stays SpaceSync.
- lighthouse.ChangeOwner(poseOwner, camera.owner, changedHeadset);
- if (!camera.forwarded) return false;
- if (camera.owner != alignment::Owner::SpaceSync) return true;
- return lighthouse.HandleDevicePoseUpdated(id, pose);
+ lighthouse.ChangeOwner(poseOwner, owner, changedHeadset);
+ if (owner == alignment::Owner::SpaceSync) lighthouse.HandleDevicePoseUpdated(id, pose);
 }

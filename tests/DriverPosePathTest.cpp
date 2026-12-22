@@ -125,11 +125,12 @@ struct Session
 		}
 	}
 
-	// What SteamVR receives for this pose; false if nothing.
+	// What SteamVR receives for this pose. Whoever owns the poses, it must be delivered exactly once.
 	bool Send(uint32_t id, const vr::DriverPose_t& in, vr::DriverPose_t& out)
 	{
 		int delivered = 0;
 		driver->DeliverDevicePose(id, in, [&](const vr::DriverPose_t& p) { out = p; ++delivered; });
+		if (delivered != 1) expect(false, "every pose is delivered exactly once");
 		return delivered == 1;
 	}
 	bool Untouched(uint32_t id, const vr::DriverPose_t& in) { vr::DriverPose_t out = {}; return Send(id, in, out) && Identical(in, out); }
@@ -372,9 +373,6 @@ static void TestOwners()
 		expect(s.Status().alignmentOwner == protocol::AlignmentOwner::Camera, "status says so");
 		s.Calibrate(Controller, SomeCalibration);
 		expect(s.Send(Controller, in, out) && Identical(out, want), "a calibration sent meanwhile isn't applied");
-		qlhs::forwards = false;
-		expect(!s.Send(Controller, in, out), "a pose the camera engine withholds isn't delivered");
-		qlhs::forwards = true;
 		qlhs::owner = Owner::SpaceSync;
 		expect(s.Untouched(Controller, in), "handing back clears the calibration until the overlay sends it again");
 		s.Calibrate(Controller, SomeCalibration);
@@ -463,7 +461,10 @@ static void TestOwners()
 		s.Calibrate(Controller, SomeCalibration);
 		s.World(Controller, in);
 		s.steamvr.serial = "HEADSET-B";
+		qlhs::poseCalls = 0;
 		expect(s.Untouched(Controller, in), "calibration dropped");
+		expect(s.Untouched(Headset, in) && s.Untouched(Station1, in), "headset and base station poses still arrive, untouched");
+		expect(qlhs::poseCalls == 0, "the camera engine doesn't see any of them");
 		s.Calibrate(Controller, SomeCalibration);
 		expect(s.Untouched(Controller, in), "still off if only the calibration is sent");
 		protocol::AlignmentPolicy policy{};
@@ -506,6 +507,13 @@ static void TestOwners()
 		s.World(Controller, in);
 		s.driver->Cleanup();
 		expect(s.Untouched(Controller, in), "calibrated device");
+		expect(s.Untouched(Headset, in), "headset");
+	}
+
+	section("a device index past SteamVR's limit");
+	{
+		Session s;
+		expect(s.Untouched(vr::k_unMaxTrackedDeviceCount, in), "passes through untouched");
 	}
 }
 

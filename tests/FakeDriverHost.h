@@ -62,14 +62,13 @@ void DisableHooks() { }
 namespace qlhs
 {
 	static alignment::Owner owner;
-	static bool profilePending, forwards;
+	static bool profilePending;
 	static alignment::Method method;
 	static int poseCalls;
 	static void Reset()
 	{
 		owner = alignment::Owner::SpaceSync;
 		profilePending = false;
-		forwards = true;
 		method = alignment::Method::Automatic;
 		poseCalls = 0;
 	}
@@ -85,12 +84,11 @@ namespace qlhs
 	alignment::Owner CurrentOwner() { return alignment::GateProfile(owner, profilePending); }
 	alignment::Yield CurrentYield() { return owner == alignment::Owner::External ? alignment::Yield::StandaloneQuestLHSync : alignment::Yield::None; }
 	// When cameras own the poses, moves everything up 10 m, which nothing else here does.
-	PoseResult Pose(uint32_t, vr::DriverPose_t& pose)
+	alignment::Owner Pose(uint32_t, vr::DriverPose_t& pose)
 	{
 		++poseCalls;
-		const bool camera = CurrentOwner() == alignment::Owner::Camera;
-		if (camera) pose.vecWorldFromDriverTranslation[1] += 10.0;
-		return { CurrentOwner(), camera, forwards };
+		if (CurrentOwner() == alignment::Owner::Camera) pose.vecWorldFromDriverTranslation[1] += 10.0;
+		return CurrentOwner();
 	}
 }
 

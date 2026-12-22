@@ -5,7 +5,6 @@
 #include <string>
 namespace qlhs {
 enum class InitReason { Running, Disabled, Installed, Loaded, Unreadable, Stopped };
-struct PoseResult { alignment::Owner owner; bool modified; bool forwarded; };
 void SetMethod(alignment::Method);
 void SetProfilePending(bool);
 alignment::Method SelectedMethod();
@@ -16,14 +15,15 @@ alignment::Owner CurrentOwner();
 void Init(vr::IVRDriverContext*);
 void Cleanup();
 void RunFrame();
-PoseResult Pose(uint32_t, vr::DriverPose_t&);
+// Changes the pose only if cameras own it. Returns the owner.
+alignment::Owner Pose(uint32_t, vr::DriverPose_t&);
 InitReason Reason();
 // Internal bridge implemented by the upstream glue's QLHS_EMBEDDED blocks.
 void EngineInit(vr::IVRDriverContext*);
 void EngineCleanup();
 void EngineRunFrame();
 alignment::Inputs EngineState();
-PoseResult EnginePose(uint32_t, vr::DriverPose_t&);
+alignment::Owner EnginePose(uint32_t, vr::DriverPose_t&);
 void EngineEnabled(bool);
 // Whether the engine has already classified SteamVR's headset (bound to it, found it wired, or rejected it), and
 // the serial device 0 had then ("" if unreadable).

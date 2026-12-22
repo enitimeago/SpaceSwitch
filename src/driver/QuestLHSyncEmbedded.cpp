@@ -133,10 +133,10 @@ void RunFrame() {
   if (ExternalLoaded()) { if (started) EngineEnabled(false); return; }
   if (started && reason == InitReason::Running) EngineRunFrame();
 }
-PoseResult Pose(uint32_t id, vr::DriverPose_t& pose) {
-  if (reason == InitReason::Stopped) return {alignment::Owner::Nobody, false, true};
-  if (ExternalLoaded()) { if (started) EngineEnabled(false); return {alignment::Owner::External, false, true}; }
+alignment::Owner Pose(uint32_t id, vr::DriverPose_t& pose) {
+  if (reason == InitReason::Stopped) return alignment::Owner::Nobody;
+  if (ExternalLoaded()) { if (started) EngineEnabled(false); return alignment::Owner::External; }
   if (started && reason == InitReason::Running) return EnginePose(id, pose);
-  return {CurrentOwner(), false, true};
+  return CurrentOwner();
 }
 }

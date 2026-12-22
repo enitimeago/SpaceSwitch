@@ -21,7 +21,8 @@
 #include <mutex>
 
 // Lighthouse calibration's side of the driver: SpaceSync's pose handling, on the calibration the overlay sends.
-// The host (ServerTrackedDeviceProvider) holds its alignmentMutex around every call.
+// The host (ServerTrackedDeviceProvider) holds its alignmentMutex around every call except Init, which runs
+// before the hooks and the pipe server start.
 class LighthouseEngine
 {
 public:
@@ -35,7 +36,7 @@ public:
 	void GetStatus(protocol::DriverStatus &status);
 	// Sets current to next. Drops the alignment if that is a change, or if the headset changed.
 	void ChangeOwner(alignment::Owner &current, alignment::Owner next, bool changedHeadset);
-	bool HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
+	void HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
 
 private:
 	// confidence 0..1 = how much this sample may move the drift estimate.

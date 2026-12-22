@@ -60,9 +60,9 @@ public:
 	template<class Forward>
  void DeliverDevicePose(uint32_t id, const vr::DriverPose_t& pose, Forward forward) {
   alignment::DeliverPose(alignmentMutex, pose,
-   [&](vr::DriverPose_t& sample) { return RouteDevicePose(id, sample); }, forward);
+   [&](vr::DriverPose_t& sample) { RouteDevicePose(id, sample); }, forward);
  }
- bool RouteDevicePose(uint32_t openVRID, vr::DriverPose_t &pose);
+ void RouteDevicePose(uint32_t openVRID, vr::DriverPose_t &pose);
 
 private:
 	std::recursive_mutex alignmentMutex;
