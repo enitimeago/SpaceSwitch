@@ -298,6 +298,7 @@ cc_library(
     textual_hdrs = [
         "src/driver/IPCServer.cpp",
         "src/driver/LighthouseEngine.cpp",
+        "src/driver/QuestLHSyncEmbedded.cpp",
         "src/driver/ServerTrackedDeviceProvider.cpp",
     ],
     deps = [":driver_headers"],
@@ -326,6 +327,36 @@ cc_test(
         ":provider_source",
         "//3rdparty:eigen",
         "//3rdparty:openvr_driver",
+    ],
+)
+
+# The host, the Lighthouse engine and the camera adapter together, over a fake QuestLHSync.
+# The DLLs are the fixtures below: loading one is how another driver takes over.
+cc_test(
+    name = "qlhs_adapter_test",
+    srcs = [
+        "src/driver/KalmanFilter.cpp",
+        "tests/CameraAdapterTest.cpp",
+        "tests/FakeDriverHost.h",
+    ],
+    args = [
+        "$(rootpath :driver_questlhsync.dll)",
+        "$(rootpath :driver_spacesync.dll)",
+    ],
+    copts = CXX20,
+    data = [
+        ":driver_questlhsync.dll",
+        ":driver_spacesync.dll",
+    ],
+    linkopts = [
+        "ole32.lib",
+        "shell32.lib",
+    ],
+    deps = [
+        ":driver_headers",
+        ":provider_source",
+        "//3rdparty:openvr_driver",
+        "//3rdparty:questlhsync_headers",
     ],
 )
 
@@ -453,7 +484,7 @@ cc_test(
     ],
 )
 
-# Fixture DLLs for qlhs_dll_watch_test: the same source, named like QuestLHSync's
+# Fixture DLLs for qlhs_dll_watch_test and qlhs_adapter_test: the same source, named like QuestLHSync's
 # standalone driver and like upstream SpaceSync's driver.
 [
     cc_binary(

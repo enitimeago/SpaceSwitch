@@ -20,7 +20,10 @@ against a live SteamVR installation.
    Compare that file with the new upstream, then strip/evaluate embedded branches
    in standalone mode and confirm the result matches upstream (normalise line
    endings only). Review every embedded branch; a clean merge is insufficient.
-3. Check that embedded mode exports no `HmdDriverFactory`, installs no pose hooks
+3. The adapter (`src/driver/QuestLHSyncEmbedded.cpp`) runs the pose pass that upstream's `Detour` runs in
+   standalone mode, calling upstream's `Apply` once per pose through `EngineApply`. If either changed, check
+   the adapter's `EnginePose` against it, and the fake in `tests/CameraAdapterTest.cpp`.
+   Check that embedded mode exports no `HmdDriverFactory`, installs no pose hooks
    or driver context, never manages MinHook lifetime and never launches the
    standalone dashboard. Trace init-before-shared-state exclusion, DLL-load fence,
    publication/command guards, owner-gated Gravity/Relations, pose delivery,

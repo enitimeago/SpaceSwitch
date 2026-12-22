@@ -6,6 +6,9 @@
 // the macros below and so only reach code included after them. If part of either moves to another .cpp, include
 // that here too. Compiled separately it would use the real ones.
 //
+// The camera engine and the ownership decision are faked together, unless REAL_CAMERA_ADAPTER is defined: then the
+// real adapter (QuestLHSyncEmbedded.cpp) is compiled in too, and the test supplies the engine below it (qlhs::Engine*).
+//
 // IPCServer is left to the test: a stub where the pipe doesn't matter, the real one otherwise.
 // Logging goes to NUL, or to stdout when DRIVER_TEST_LOG is set. A test may open LogFile itself first.
 
@@ -30,11 +33,53 @@ static HRESULT FakeKnownFolder(REFKNOWNFOLDERID, DWORD, HANDLE, PWSTR* out)
 	wcscpy_s(*out, path.size() + 1, path.c_str());
 	return S_OK;
 }
+#ifdef REAL_CAMERA_ADAPTER
+#include <functional>
+#include "StandaloneDllWatch.h" // before the macro: its own lookup is of ntdll.dll
+// Called before each lookup of another driver's DLL, which is how the adapter checks for one.
+static std::function<void()> onDriverLookup;
+static HMODULE HookedModuleHandle(const wchar_t* name)
+{
+	if (const auto hook = onDriverLookup) hook(); // a copy, as the hook may clear onDriverLookup
+	return GetModuleHandleW(name);
+}
+#define GetModuleHandleW HookedModuleHandle
+// The adapter watches for DLL loads until the process exits, as there is one adapter per vrserver. A test has many, so
+// it ends each one's watch with StopWatchingDllLoads.
+static qlhs::StandaloneWatchContext* dllWatch = nullptr;
+static int dllWatches = 0;
+namespace qlhs
+{
+	static bool RecordedWatchDllLoads(StandaloneWatchContext* watch)
+	{
+		if (!WatchDllLoads(watch)) return false;
+		dllWatch = watch;
+		++dllWatches;
+		return true;
+	}
+}
+static bool StopWatchingDllLoads()
+{
+	if (!dllWatch) return true;
+	using Unregister = LONG (NTAPI*)(void*);
+	const auto unregister = reinterpret_cast<Unregister>((GetProcAddress)((GetModuleHandleA)("ntdll.dll"), "LdrUnregisterDllNotification"));
+	const bool ok = unregister && unregister(dllWatch->cookie) >= 0;
+	dllWatch = nullptr;
+	--dllWatches;
+	return ok;
+}
+#define WatchDllLoads RecordedWatchDllLoads
+#endif
 #define QueryPerformanceCounter FakeCounter
 #define QueryPerformanceFrequency FakeFrequency
 #define SHGetKnownFolderPath FakeKnownFolder
 #include "src/driver/LighthouseEngine.cpp"
 #include "src/driver/ServerTrackedDeviceProvider.cpp"
+#ifdef REAL_CAMERA_ADAPTER
+#include "src/driver/QuestLHSyncEmbedded.cpp"
+#undef GetModuleHandleW
+#undef WatchDllLoads
+#endif
 #undef QueryPerformanceCounter
 #undef QueryPerformanceFrequency
 #undef SHGetKnownFolderPath
@@ -58,6 +103,7 @@ bool InjectHooks(vr::IVRDriverContext*) { return true; }
 bool EnsurePoseHooks(vr::IVRDriverContext*) { return true; }
 void DisableHooks() { }
 
+#ifndef REAL_CAMERA_ADAPTER
 // The camera engine and everything that decides who owns the poses.
 namespace qlhs
 {
@@ -91,9 +137,32 @@ namespace qlhs
 		return CurrentOwner();
 	}
 }
+#endif
+
+struct FakeSettings : vr::IVRSettings
+{
+	bool cameras = true; // driver_questlhsync.enable
+	const char* GetSettingsErrorNameFromEnum(vr::EVRSettingsError) override { return ""; }
+	void SetBool(const char*, const char*, bool, vr::EVRSettingsError*) override { }
+	void SetInt32(const char*, const char*, int32_t, vr::EVRSettingsError*) override { }
+	void SetFloat(const char*, const char*, float, vr::EVRSettingsError*) override { }
+	void SetString(const char*, const char*, const char*, vr::EVRSettingsError*) override { }
+	bool GetBool(const char* section, const char* key, vr::EVRSettingsError* error) override
+	{
+		const bool known = !std::strcmp(section, "driver_questlhsync") && !std::strcmp(key, "enable");
+		if (error) *error = known ? vr::VRSettingsError_None : vr::VRSettingsError_UnsetSettingHasNoDefault;
+		return known && cameras;
+	}
+	int32_t GetInt32(const char*, const char*, vr::EVRSettingsError*) override { return 0; }
+	float GetFloat(const char*, const char*, vr::EVRSettingsError*) override { return 0; }
+	void GetString(const char*, const char*, char*, uint32_t, vr::EVRSettingsError*) override { }
+	void RemoveSection(const char*, vr::EVRSettingsError*) override { }
+	void RemoveKeyInSection(const char*, const char*, vr::EVRSettingsError*) override { }
+};
 
 struct FakeSteamVR : vr::IVRDriverContext, vr::IVRProperties, vr::IVRServerDriverHost
 {
+	FakeSettings settings;
 	std::string serial = "HEADSET-A";
 	struct Lighthouse { std::string serial; vr::ETrackedDeviceClass deviceClass; };
 	std::map<uint32_t, Lighthouse> lighthouse; // by device index; others belong to another tracking system
@@ -105,6 +174,7 @@ struct FakeSteamVR : vr::IVRDriverContext, vr::IVRProperties, vr::IVRServerDrive
 		const std::string v = version;
 		if (v == vr::IVRProperties_Version) return static_cast<vr::IVRProperties*>(this);
 		if (v == vr::IVRServerDriverHost_Version) return static_cast<vr::IVRServerDriverHost*>(this);
+		if (v == vr::IVRSettings_Version) return static_cast<vr::IVRSettings*>(&settings);
 		static char unused[8]; // interfaces that must exist but are never called
 		return unused;
 	}
