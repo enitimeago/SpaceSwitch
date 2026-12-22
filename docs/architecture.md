@@ -20,9 +20,8 @@ still differs:
 
 Update this list as the restructure lands.
 
-- The host (`ServerTrackedDeviceProvider`) calls `LighthouseEngine` and `qlhs::` directly. There is no
-  shared engine interface yet.
-- Some names still refer to projects, such as `Owner::SpaceSync` in `AlignmentOwnership.h`.
+- The protocol and the overlay still name Lighthouse calibration `SpaceSync`, as in
+  `protocol::AlignmentOwner::SpaceSync`. The driver casts between those and its own names.
 - Status is still pieced together from `alignmentOwner`, `yieldReason` and `cameraInitReason`, and the
   UI still shows cameras as a tab beside Calibration.
 
@@ -31,8 +30,16 @@ Update this list as the restructure lands.
 - **One pose owner at a time:** `alignment::Decide` selects at most one owner per pose. Only the
   active owner's transform, smoothing, gravity levelling or drift correction may affect output
   poses.
-- **Pose-only engine seam (asymmetric control planes):** The shared engine interface, once it exists,
-  covers only the driver pose path. Control planes stay asymmetric on purpose: QuestLHSync runs
+- **Two engines, no shared interface:** The host calls the two engines directly, and their pose
+  interfaces differ on purpose. Cameras process every eligible raw pose, whoever owns it, and write
+  their result in the same pass, under their own lock and the DLL-load fence. Lighthouse calibration
+  sees a pose only while it owns it. A common base class would hide that and save nothing. The host
+  decides the owner, records changes of it and tells the Lighthouse engine about them.
+- **Ownership queries never take the host's lock:** the camera engine's worker asks who owns the poses
+  while it holds the engine's lock, and a pose takes the two locks in the other order.
+- **Every pose is delivered exactly once:** routing can change a pose but not drop it. A hidden device is
+  delivered as invalid.
+- **Asymmetric control planes:** The seam covers only the driver pose path. QuestLHSync runs
   inside `vrserver` (UDP and shared memory), whereas Lighthouse calibration is driven from the
   overlay (profile scan, per-device transforms, refined mount and scale readback). Profile loading
   stays in the overlay rather than moving into `vrserver` for symmetry.

@@ -114,8 +114,18 @@ void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPo
  headsetIdentity.pending = false;
  alignment::SetProfilePending(false);
 }
-static_assert(int(protocol::YieldReason::StandaloneQuestLHSync) == int(alignment::Yield::StandaloneQuestLHSync) &&
-	int(protocol::YieldReason::UpstreamSpaceSync) == int(alignment::Yield::UpstreamSpaceSync), "YieldReason mirrors alignment::Yield");
+// They are cast from one to the other. The protocol still names Lighthouse calibration SpaceSync.
+template<class A, class B> constexpr bool SameValue(A a, B b) { return static_cast<int>(a) == static_cast<int>(b); }
+static_assert(SameValue(protocol::AlignmentMethod::Automatic, alignment::Method::Automatic) &&
+	SameValue(protocol::AlignmentMethod::Cameras, alignment::Method::Cameras) &&
+	SameValue(protocol::AlignmentMethod::SpaceSync, alignment::Method::Lighthouse), "AlignmentMethod mirrors alignment::Method");
+static_assert(SameValue(protocol::AlignmentOwner::Nobody, alignment::Owner::Nobody) &&
+	SameValue(protocol::AlignmentOwner::SpaceSync, alignment::Owner::Lighthouse) &&
+	SameValue(protocol::AlignmentOwner::Camera, alignment::Owner::Camera) &&
+	SameValue(protocol::AlignmentOwner::External, alignment::Owner::External), "AlignmentOwner mirrors alignment::Owner");
+static_assert(SameValue(protocol::YieldReason::None, alignment::Yield::None) &&
+	SameValue(protocol::YieldReason::StandaloneQuestLHSync, alignment::Yield::StandaloneQuestLHSync) &&
+	SameValue(protocol::YieldReason::UpstreamSpaceSync, alignment::Yield::UpstreamSpaceSync), "YieldReason mirrors alignment::Yield");
 
 void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
 {
@@ -135,8 +145,8 @@ void ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t&
  bool changedHeadset = headsetResetPending; headsetResetPending = false;
  auto owner = alignment::CurrentOwner();
  if (owner != alignment::Owner::External && !headsetIdentity.pending) owner = qlhs::Pose(id, pose);
- // Identity changes reset state even when the alignment owner stays SpaceSync.
- if (owner != poseOwner || changedHeadset) lighthouse.OwnershipChanged(owner == alignment::Owner::SpaceSync, changedHeadset);
+ // Identity changes reset state even when Lighthouse stays the alignment owner.
+ if (owner != poseOwner || changedHeadset) lighthouse.OwnershipChanged(owner == alignment::Owner::Lighthouse, changedHeadset);
  poseOwner = owner;
- if (owner == alignment::Owner::SpaceSync) lighthouse.HandleDevicePoseUpdated(id, pose);
+ if (owner == alignment::Owner::Lighthouse) lighthouse.HandleDevicePoseUpdated(id, pose);
 }

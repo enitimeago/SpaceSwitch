@@ -114,7 +114,7 @@ namespace qlhs
 	static int poseCalls;
 	static void Reset()
 	{
-		owner = alignment::Owner::SpaceSync;
+		owner = alignment::Owner::Lighthouse;
 		profilePending = false;
 		method = alignment::Method::Automatic;
 		poseCalls = 0;

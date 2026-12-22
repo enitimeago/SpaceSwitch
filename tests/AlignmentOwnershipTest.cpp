@@ -6,33 +6,33 @@
 using namespace alignment;
 void check(bool ok) { if (!ok) { std::fputs("ownership test failed\n", stderr); std::exit(1); } }
 int main() {
- for (auto method : {Method::Automatic, Method::Cameras, Method::SpaceSync})
+ for (auto method : {Method::Automatic, Method::Cameras, Method::Lighthouse})
  for (unsigned bits=0; bits<32; ++bits) {
    Inputs s{bool(bits&1),bool(bits&2),method,bool(bits&4),bool(bits&8),bool(bits&16)};
    auto want = s.external ? Owner::External :
-     s.enabled && method != Method::SpaceSync && (s.connecting||s.hiding||s.holding) ? Owner::Camera :
-     method == Method::Cameras ? Owner::Nobody : Owner::SpaceSync;
+     s.enabled && method != Method::Lighthouse && (s.connecting||s.hiding||s.holding) ? Owner::Camera :
+     method == Method::Cameras ? Owner::Nobody : Owner::Lighthouse;
    check(Decide(s)==want);
  }
  Inputs s;
- check(Decide(s)==Owner::SpaceSync);
+ check(Decide(s)==Owner::Lighthouse);
  s.connecting=true; check(Decide(s)==Owner::Camera);
  s.holding=true; s.connecting=false; // Pause, then lost link: holding wins.
  check(Decide(s)==Owner::Camera);
  s.external=true; check(Decide(s)==Owner::External);
  s.external=false; s.holding=false;
- check(Decide(s)==Owner::SpaceSync);
+ check(Decide(s)==Owner::Lighthouse);
  s.method=Method::Cameras; check(Decide(s)==Owner::Nobody);
  s.holding=true; check(Decide(s)==Owner::Camera);
  s.enabled=false; check(Decide(s)==Owner::Nobody);
- s.method=Method::SpaceSync; check(Decide(s)==Owner::SpaceSync);
+ s.method=Method::Lighthouse; check(Decide(s)==Owner::Lighthouse);
  // Runtime method hand-off with a held camera alignment.
  s = {}; s.holding = true;
  check(Decide(s) == Owner::Camera);
- s.method = Method::SpaceSync; check(Decide(s) == Owner::SpaceSync);
+ s.method = Method::Lighthouse; check(Decide(s) == Owner::Lighthouse);
  s.method = Method::Cameras; check(Decide(s) == Owner::Camera);
  s.enabled = false; check(Decide(s) == Owner::Nobody);
- s.method = Method::Automatic; check(Decide(s) == Owner::SpaceSync);
+ s.method = Method::Automatic; check(Decide(s) == Owner::Lighthouse);
  // What a hand-off clears, on actual OneEuro filters. When it does is covered in driver_pose_path_test.
  struct Transform { bool enabled = true; double translation = 42; };
  Transform transforms[2];

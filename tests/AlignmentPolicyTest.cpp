@@ -105,7 +105,7 @@ int main() {
  }
  for (bool pending : {false, true}) {
   check(GateProfile(Owner::External, pending) == Owner::External);
-  for (auto owner : {Owner::Nobody, Owner::Camera, Owner::SpaceSync})
+  for (auto owner : {Owner::Nobody, Owner::Camera, Owner::Lighthouse})
    check(GateProfile(owner, pending) == (pending ? Owner::Nobody : owner));
  }
  // Reproduce replacement before A ever has a complete identity. A may
@@ -132,21 +132,21 @@ int main() {
  // Gravity is not an owner effect: it follows its setting whoever owns alignment.
  check(GravityEnabled(true, false) && !GravityEnabled(false, false));
  check(!GravityEnabled(true, true) && !GravityEnabled(false, true));
- for (auto owner : {Owner::Nobody, Owner::SpaceSync, Owner::Camera, Owner::External}) {
+ for (auto owner : {Owner::Nobody, Owner::Lighthouse, Owner::Camera, Owner::External}) {
   check(!CameraEffectsEnabled(true, false, GateProfile(owner, true)));
   check(!CameraEffectsEnabled(false, false, owner));
   check(!CameraEffectsEnabled(true, true, owner));
   check(CameraEffectsEnabled(true, false, owner) == (owner == Owner::Camera));
  }
- // A's edited Cameras policy cannot authorize B's SpaceSync profile.
+ // A's edited Cameras policy cannot authorize B's Lighthouse profile.
  std::string active = "A";
  Method method = Method::Cameras;
  bool editing = true, loaded = false;
  check(PrepareHeadsetProfile("B", active, false, editing,
   [&] { editing = false; }, [&](const std::string& serial) {
-   check(!editing); active = serial; method = Method::SpaceSync; loaded = true;
+   check(!editing); active = serial; method = Method::Lighthouse; loaded = true;
   }));
- check(loaded && active == "B" && method == Method::SpaceSync);
+ check(loaded && active == "B" && method == Method::Lighthouse);
  check(!PrepareHeadsetProfile("C", active, false, false,
   [] { check(false); }, [](const std::string&) { check(false); }));
  check(!PrepareHeadsetProfile("", active, true, false,

@@ -68,7 +68,7 @@ public:
 private:
 	std::recursive_mutex alignmentMutex;
 	bool shuttingDown = false;
-	alignment::Owner poseOwner = alignment::Owner::SpaceSync;
+	alignment::Owner poseOwner = alignment::Owner::Lighthouse;
 
 	IPCServer server;
 	LighthouseEngine lighthouse;

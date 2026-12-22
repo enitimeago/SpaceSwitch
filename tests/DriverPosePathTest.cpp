@@ -373,7 +373,7 @@ static void TestOwners()
 		expect(s.Status().alignmentOwner == protocol::AlignmentOwner::Camera, "status says so");
 		s.Calibrate(Controller, SomeCalibration);
 		expect(s.Send(Controller, in, out) && Identical(out, want), "a calibration sent meanwhile isn't applied");
-		qlhs::owner = Owner::SpaceSync;
+		qlhs::owner = Owner::Lighthouse;
 		expect(s.Untouched(Controller, in), "handing back clears the calibration until the overlay sends it again");
 		s.Calibrate(Controller, SomeCalibration);
 		below("which then applies (mm)", DistanceMm(s.World(Controller, in), SomeCalibration * SomePose), 1e-6);
@@ -447,7 +447,7 @@ static void TestOwners()
 		expect(s.Status().driftValid, "aligned before");
 		qlhs::owner = Owner::Camera;
 		play.Frame();
-		qlhs::owner = Owner::SpaceSync;
+		qlhs::owner = Owner::Lighthouse;
 		play.Frame();
 		expect(!s.Status().driftValid, "alignment dropped after");
 		expect(Identical(play.controllerOut, room.ControllerPose()), "controller untouched after");
@@ -474,7 +474,7 @@ static void TestOwners()
 		expect(s.Untouched(Controller, in) && qlhs::method == alignment::Method::Automatic, "a policy for the old headset is ignored");
 		strcpy_s(policy.serial, "HEADSET-B");
 		s.driver->SetAlignmentPolicy(policy);
-		expect(qlhs::method == alignment::Method::SpaceSync, "a policy for the new headset is accepted");
+		expect(qlhs::method == alignment::Method::Lighthouse, "a policy for the new headset is accepted");
 		s.World(Controller, in);
 		s.Calibrate(Controller, SomeCalibration);
 		below("and its calibration applies (mm)", DistanceMm(s.World(Controller, in), SomeCalibration * SomePose), 1e-6);
@@ -812,7 +812,7 @@ static void TestBaseStationLock()
 		vr::DriverPose_t out = {}, want = room.Reported(SomePose, 0);
 		want.vecWorldFromDriverTranslation[1] += 10.0;
 		expect(s.Send(Controller, room.Reported(SomePose, 0), out) && Identical(out, want), "doesn't touch poses the cameras own");
-		qlhs::owner = alignment::Owner::SpaceSync;
+		qlhs::owner = alignment::Owner::Lighthouse;
 		room.Frame(SomePose, 0);
 		s.Calibrate(Controller, SomeCalibration);
 		SamePlace("holds again after they hand back (mm)", room.Frame(SomePose, 0), held);
