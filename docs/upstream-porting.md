@@ -22,7 +22,7 @@ Upstream is `https://github.com/shinyflvre/OpenVR-SpaceSync`, branch `master`. A
 - **Everything else is SpaceSwitch's own.** Port by hand into SpaceSwitch's structure (including
   `CalibrationSolver.{h,cpp}`, `Calibration.cpp`, `UniverseLock.h` and `UniverseProbe.h`). Upstream's
   `ServerTrackedDeviceProvider` is split here: its pose handling is in `LighthouseEngine.{h,cpp}`, with
-  the same function names in the same order, and the rest is the host. Where it
+  the same function names in the same order, and the rest is `DriverHost.{h,cpp}`. Where it
   costs nothing, copy upstream function bodies verbatim; that keeps later upstream changes to them
   easy to follow.
 

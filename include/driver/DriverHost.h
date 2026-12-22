@@ -14,7 +14,7 @@
 
 #include <mutex>
 
-class ServerTrackedDeviceProvider : public vr::IServerTrackedDeviceProvider
+class DriverHost : public vr::IServerTrackedDeviceProvider
 {
 public:
 	////// Start vr::IServerTrackedDeviceProvider functions
@@ -44,10 +44,10 @@ public:
 
 	////// End vr::IServerTrackedDeviceProvider functions
 
-	ServerTrackedDeviceProvider() : server(this) { }
+	DriverHost() : server(this) { }
 	// SteamVR calls Cleanup() first. Without it, the pipe thread must still stop before the members it uses
 	// go, and lighthouse is declared after server, so destroyed before it.
-	~ServerTrackedDeviceProvider() { server.Stop(); }
+	~DriverHost() { server.Stop(); }
 	void SetDeviceTransform(const protocol::SetDeviceTransform &newTransform);
 	void SetHmdTracker(const protocol::SetHmdTracker &cmd);
 	void SetSlamSync(const protocol::SetSlamSync &cmd);

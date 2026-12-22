@@ -21,7 +21,7 @@
 #include <mutex>
 
 // Lighthouse calibration's side of the driver: SpaceSync's pose handling, on the calibration the overlay sends.
-// The host (ServerTrackedDeviceProvider) holds its alignmentMutex around every call except Init, which runs
+// The host (DriverHost) holds its alignmentMutex around every call except Init, which runs
 // before the hooks and the pipe server start.
 class LighthouseEngine
 {

@@ -2,7 +2,7 @@
 // The driver's surroundings, for tests that compile its real source: SteamVR, the hooks, the camera engine,
 // the clock and the local app data folder. Include it once, in the test's .cpp, before anything else.
 //
-// ServerTrackedDeviceProvider.cpp and LighthouseEngine.cpp are compiled in here, as the clock and folder are replaced by
+// DriverHost.cpp and LighthouseEngine.cpp are compiled in here, as the clock and folder are replaced by
 // the macros below and so only reach code included after them. If part of either moves to another .cpp, include
 // that here too. Compiled separately it would use the real ones.
 //
@@ -74,7 +74,7 @@ static bool StopWatchingDllLoads()
 #define QueryPerformanceFrequency FakeFrequency
 #define SHGetKnownFolderPath FakeKnownFolder
 #include "src/driver/LighthouseEngine.cpp"
-#include "src/driver/ServerTrackedDeviceProvider.cpp"
+#include "src/driver/DriverHost.cpp"
 #ifdef REAL_CAMERA_ADAPTER
 #include "src/driver/AlignmentArbiter.cpp"
 #include "src/driver/QuestLHSyncEmbedded.cpp"

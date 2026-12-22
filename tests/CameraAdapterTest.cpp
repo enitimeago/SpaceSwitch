@@ -161,7 +161,7 @@ static const vr::DriverPose_t In = MakePose();
 struct Session
 {
 	FakeSteamVR steamvr;
-	std::unique_ptr<ServerTrackedDeviceProvider> driver;
+	std::unique_ptr<DriverHost> driver;
 
 	// already: another driver that SteamVR loaded before ours.
 	explicit Session(bool cameras = true, const OtherDriver* already = nullptr)
@@ -174,7 +174,7 @@ struct Session
 		if (already) { beforeOurs = true; Load(*already); beforeOurs = false; }
 		fakeTicks += 1000000;
 		vr::CleanupDriverContext();
-		driver = std::make_unique<ServerTrackedDeviceProvider>();
+		driver = std::make_unique<DriverHost>();
 		if (driver->Init(&steamvr) != vr::VRInitError_None)
 		{
 			std::printf("FAIL driver did not initialise\n");

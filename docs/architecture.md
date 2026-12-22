@@ -4,9 +4,9 @@ SpaceSwitch is moving to a **neutral host with alignment engines**, rather than 
 QuestLHSync as a bolt-on. This is the target structure; "Not there yet" below lists where the code
 still differs:
 
-- **Host:** SteamVR driver provider, hooks, IPC (`Protocol.h`), headset identity, profiles
-  (`ProfileStore.cpp`, on the registry through `Configuration.cpp`) and pose ownership
-  arbitration (`AlignmentArbiter.{h,cpp}`, on the rules in `AlignmentOwnership.h`).
+- **Host:** SteamVR driver provider (`DriverHost.{h,cpp}`), hooks, IPC (`Protocol.h`), headset
+  identity, profiles (`ProfileStore.cpp`, on the registry through `Configuration.cpp`) and pose
+  ownership arbitration (`AlignmentArbiter.{h,cpp}`, on the rules in `AlignmentOwnership.h`).
 - **Engines:**
   - *Lighthouse calibration* derived from SpaceSync: vendored driver math under a SpaceSwitch-owned
     driver engine (`LighthouseEngine.{h,cpp}`), plus a SpaceSwitch-owned overlay calibration solver

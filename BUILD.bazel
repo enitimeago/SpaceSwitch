@@ -202,6 +202,7 @@ cc_binary(
     name = "driver_spaceswitch.dll",
     srcs = [
         "src/driver/AlignmentArbiter.cpp",
+        "src/driver/DriverHost.cpp",
         "src/driver/Hooking.cpp",
         "src/driver/IPCServer.cpp",
         "src/driver/InterfaceHookInjector.cpp",
@@ -210,7 +211,6 @@ cc_binary(
         "src/driver/Logging.cpp",
         "src/driver/Main.cpp",
         "src/driver/QuestLHSyncEmbedded.cpp",
-        "src/driver/ServerTrackedDeviceProvider.cpp",
     ],
     copts = CXX20,
     linkshared = True,
@@ -298,10 +298,10 @@ cc_library(
     name = "provider_source",
     textual_hdrs = [
         "src/driver/AlignmentArbiter.cpp",
+        "src/driver/DriverHost.cpp",
         "src/driver/IPCServer.cpp",
         "src/driver/LighthouseEngine.cpp",
         "src/driver/QuestLHSyncEmbedded.cpp",
-        "src/driver/ServerTrackedDeviceProvider.cpp",
     ],
     deps = [":driver_headers"],
 )

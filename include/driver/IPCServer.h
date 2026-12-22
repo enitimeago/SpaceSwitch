@@ -12,12 +12,12 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-class ServerTrackedDeviceProvider;
+class DriverHost;
 
 class IPCServer
 {
 public:
-	IPCServer(ServerTrackedDeviceProvider *driver) : driver(driver) { }
+	IPCServer(DriverHost *driver) : driver(driver) { }
 	~IPCServer();
 
 	void Run();
@@ -59,5 +59,5 @@ private:
 	HANDLE connectEvent = nullptr; // set only by the pending connect
 	HANDLE stopEvent = nullptr;
 
-	ServerTrackedDeviceProvider *driver;
+	DriverHost *driver;
 };

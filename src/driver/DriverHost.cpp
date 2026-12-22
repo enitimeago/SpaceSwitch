@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Modified by Shinyflvres, 2026-08-23. Part of SpaceSync, a modified version of OpenVR-SpaceOverride by Nyabsi (AGPL-3.0). See NOTICE.md
 
-#include "ServerTrackedDeviceProvider.h"
+#include "DriverHost.h"
 #include "Logging.h"
 #include "InterfaceHookInjector.h"
 
@@ -10,9 +10,9 @@
 
 #include <cstring>
 
-vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriverContext)
+vr::EVRInitError DriverHost::Init(vr::IVRDriverContext* pDriverContext)
 {
-	TRACE("ServerTrackedDeviceProvider::Init()");
+	TRACE("DriverHost::Init()");
 	VR_INIT_SERVER_DRIVER_CONTEXT(pDriverContext);
 
 	OpenLogFile();
@@ -32,11 +32,11 @@ vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriver
 	return vr::VRInitError_None;
 }
 
-void ServerTrackedDeviceProvider::Cleanup()
+void DriverHost::Cleanup()
 {
 	LOG(BRAND_NAME " driver unloaded");
 
-	TRACE("ServerTrackedDeviceProvider::Cleanup()");
+	TRACE("DriverHost::Cleanup()");
 	server.Stop();
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	shuttingDown = true;
@@ -46,37 +46,37 @@ void ServerTrackedDeviceProvider::Cleanup()
 	VR_CLEANUP_SERVER_DRIVER_CONTEXT();
 }
 
-void ServerTrackedDeviceProvider::SetDeviceTransform(const protocol::SetDeviceTransform& newTransform)
+void DriverHost::SetDeviceTransform(const protocol::SetDeviceTransform& newTransform)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	lighthouse.SetDeviceTransform(newTransform);
 }
 
-void ServerTrackedDeviceProvider::SetHmdTracker(const protocol::SetHmdTracker& cmd)
+void DriverHost::SetHmdTracker(const protocol::SetHmdTracker& cmd)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	lighthouse.SetHmdTracker(cmd);
 }
 
-void ServerTrackedDeviceProvider::SetSlamSync(const protocol::SetSlamSync& cmd)
+void DriverHost::SetSlamSync(const protocol::SetSlamSync& cmd)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	lighthouse.SetSlamSync(cmd);
 }
 
-void ServerTrackedDeviceProvider::SetOneEuro(const protocol::SetOneEuro& cmd)
+void DriverHost::SetOneEuro(const protocol::SetOneEuro& cmd)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	lighthouse.SetOneEuro(cmd);
 }
 
-void ServerTrackedDeviceProvider::SetUniverseLock(const protocol::SetUniverseLock& cmd)
+void DriverHost::SetUniverseLock(const protocol::SetUniverseLock& cmd)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	lighthouse.SetUniverseLock(cmd);
 }
 
-bool ServerTrackedDeviceProvider::ObserveHeadset() {
+bool DriverHost::ObserveHeadset() {
  auto c = vr::VRProperties()->TrackedDeviceToPropertyContainer(0);
  auto read = [&](vr::ETrackedDeviceProperty property, std::string& value) {
   char buffer[256]{};
@@ -104,7 +104,7 @@ bool ServerTrackedDeviceProvider::ObserveHeadset() {
  alignment::SetProfilePending(headsetIdentity.pending);
  return changed;
 }
-void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
+void DriverHost::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
  ObserveHeadset();
  // Any NUL ends the serial: debug builds of strncpy_s fill the rest of the buffer with 0xFE.
@@ -127,7 +127,7 @@ static_assert(SameValue(protocol::YieldReason::None, alignment::Yield::None) &&
 	SameValue(protocol::YieldReason::StandaloneQuestLHSync, alignment::Yield::StandaloneQuestLHSync) &&
 	SameValue(protocol::YieldReason::UpstreamSpaceSync, alignment::Yield::UpstreamSpaceSync), "YieldReason mirrors alignment::Yield");
 
-void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
+void DriverHost::GetStatus(protocol::DriverStatus& status)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
  status.yieldReason = static_cast<protocol::YieldReason>(alignment::CurrentYield());
@@ -137,7 +137,7 @@ void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
  lighthouse.GetStatus(status);
 }
 
-void ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
+void DriverHost::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
  if (shuttingDown) return;

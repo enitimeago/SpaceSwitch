@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Characterization tests for the driver's pose path: what ServerTrackedDeviceProvider delivers to SteamVR for
+// Characterization tests for the driver's pose path: what DriverHost delivers to SteamVR for
 // the poses and commands it is given. They go only through its public interface (commands, DeliverDevicePose,
 // GetStatus), so they should keep holding when the host is restructured (docs/architecture.md).
 //
@@ -107,7 +107,7 @@ static const uint32_t Headset = 0, HeadTracker = 3, Controller = 5, SlamControll
 struct Session
 {
 	FakeSteamVR steamvr;
-	std::unique_ptr<ServerTrackedDeviceProvider> driver;
+	std::unique_ptr<DriverHost> driver;
 
 	enum Files { Fresh, KeepFiles }; // KeepFiles: what the previous session saved is still there
 	explicit Session(Files files = Fresh)
@@ -117,7 +117,7 @@ struct Session
 		qlhs::Reset();
 		fakeTicks += 1000000;
 		vr::CleanupDriverContext(); // forget the previous session's SteamVR
-		driver = std::make_unique<ServerTrackedDeviceProvider>();
+		driver = std::make_unique<DriverHost>();
 		if (driver->Init(&steamvr) != vr::VRInitError_None)
 		{
 			std::printf("FAIL driver did not initialise\n");
