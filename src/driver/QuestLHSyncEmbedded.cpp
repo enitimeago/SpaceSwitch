@@ -133,6 +133,30 @@ void RunFrame() {
   if (ExternalLoaded()) { if (started) EngineEnabled(false); return; }
   if (started && reason == InitReason::Running) EngineRunFrame();
 }
+void EngineEnabled(bool on) {
+  std::lock_guard<std::recursive_mutex> l(EngineMutex());
+  const auto effects = EngineEffectSettings();
+  const bool wanted = alignment::CameraEffectsEnabled(on, effects.off, CurrentOwner());
+  externalFence.CommitIfRunning([&] {
+    EngineSetEffects(alignment::GravityEnabled(effects.gravity, effects.off), wanted && effects.steady);
+  });
+}
+// The whole camera pass for one pose, under the engine's lock, so its worker can't change the alignment halfway.
+// The result is written inside the fence, so not once another driver has loaded.
+static alignment::Owner EnginePose(uint32_t id, vr::DriverPose_t &p) {
+  std::lock_guard<std::recursive_mutex> l(EngineMutex());
+  if (ExternalLoaded()) { EngineEnabled(false); return alignment::Owner::External; }
+  if (RestartRequired()) return CurrentOwner();
+  // Feed raw samples even while searching; only the owner may publish a changed pose.
+  auto candidate = p;
+  bool changed = EngineApply(id, candidate);
+  bool owns = CurrentOwner() == alignment::Owner::Camera;
+  EngineEnabled(owns);
+  if (!externalFence.CommitIfRunning([&] {
+    if (owns && changed) p = candidate;
+  })) return alignment::Owner::External;
+  return CurrentOwner();
+}
 alignment::Owner Pose(uint32_t id, vr::DriverPose_t& pose) {
   if (reason == InitReason::Stopped) return alignment::Owner::Nobody;
   if (ExternalLoaded()) { if (started) EngineEnabled(false); return alignment::Owner::External; }

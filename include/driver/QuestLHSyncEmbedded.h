@@ -2,6 +2,7 @@
 #pragma once
 #include "AlignmentOwnership.h"
 #include <openvr_driver.h>
+#include <mutex>
 #include <string>
 namespace qlhs {
 enum class InitReason { Running, Disabled, Installed, Loaded, Unreadable, Stopped };
@@ -23,13 +24,24 @@ void EngineInit(vr::IVRDriverContext*);
 void EngineCleanup();
 void EngineRunFrame();
 alignment::Inputs EngineState();
-alignment::Owner EnginePose(uint32_t, vr::DriverPose_t&);
-void EngineEnabled(bool);
+// Held by the engine's worker for each of its passes, and by the adapter for each pose.
+std::recursive_mutex& EngineMutex();
+// QuestLHSync's own handling of a pose: feeds the raw sample to its solver, then aligns or hides the device. True if
+// it changed the pose. Call it once per pose, holding EngineMutex.
+bool EngineApply(uint32_t, vr::DriverPose_t&);
+// off: wired headset or shutdown. steady, gravity: the user's settings. Caller holds EngineMutex.
+struct EffectSettings { bool off, steady, gravity; };
+EffectSettings EngineEffectSettings();
+// Loader-safe: atomic stores only; caller holds externalFence.
+void EngineSetEffects(bool gravity, bool relations) noexcept;
 // Whether the engine has already classified SteamVR's headset (bound to it, found it wired, or rejected it), and
 // the serial device 0 had then ("" if unreadable).
 bool EngineBoundHeadset(std::string& serial);
 // Loader-safe: atomic stores only; caller holds externalFence.
 void EngineStopEffects() noexcept;
+// Implemented by the adapter, and called by the engine's worker too: turns the camera effects on if asked to and
+// cameras own the poses, off otherwise.
+void EngineEnabled(bool);
 // Whether, and why, another driver owns alignment this session (latched). Upstream SpaceSync wins over a
 // standalone QuestLHSync: two drivers rewriting the same poses would fight, so SpaceSwitch yields entirely.
 alignment::Yield CurrentYield();

@@ -41,7 +41,7 @@ static std::atomic<Gravity*> g_effect_gravity{nullptr};
 static std::atomic<Relations*> g_effect_rel{nullptr};
 // Serialises publication with the external-driver backstop. Never held while joining.
 static std::recursive_mutex g_embedded_m;
-static bool g_embedded_on = false, g_embedded_gravity = true;
+static bool g_embedded_gravity = true;
 // The serial device 0 had when the engine classified it; g_kind never revisits a classified index, so this is the
 // headset the engine is bound to (or the one it set aside) for the session.
 static std::mutex g_bound_m;
@@ -886,33 +886,14 @@ alignment::Inputs EngineState() {
   // Worker supplies connection state separately below; transform and hiding survive Pause/link loss.
   return {true, false, SelectedMethod(), g_provider.EmbeddedConnecting(), g_hide.load(), holding && !g_off.load()};
 }
-void EngineEnabled(bool on) {
-  std::lock_guard<std::recursive_mutex> l(g_embedded_m);
-  const bool wanted = alignment::CameraEffectsEnabled(on, g_off.load(), CurrentOwner());
-  const bool steady = g_provider.EmbeddedSteady();
-  g_embedded_on = externalFence.CommitIfRunning([&] {
-    if (auto* g = g_effect_gravity.load()) g->SetEnabled(alignment::GravityEnabled(g_embedded_gravity, g_off.load()));
-    if (auto* r = g_effect_rel.load()) r->SetEnabled(wanted && steady);
-  }) && wanted;
+std::recursive_mutex &EngineMutex() { return g_embedded_m; }
+bool EngineApply(uint32_t id, vr::DriverPose_t &p) { return Apply(id, p); }
+EffectSettings EngineEffectSettings() { return {g_off.load(), g_provider.EmbeddedSteady(), g_embedded_gravity}; }
+void EngineSetEffects(bool gravity, bool relations) noexcept {
+  if (auto* g = g_effect_gravity.load()) g->SetEnabled(gravity);
+  if (auto* r = g_effect_rel.load()) r->SetEnabled(relations);
 }
-void EngineStopEffects() noexcept {
-  if (auto* g = g_effect_gravity.load()) g->SetEnabled(false);
-  if (auto* r = g_effect_rel.load()) r->SetEnabled(false);
-}
-alignment::Owner EnginePose(uint32_t id, vr::DriverPose_t &p) {
-  std::lock_guard<std::recursive_mutex> l(g_embedded_m);
-  if (ExternalLoaded()) { EngineEnabled(false); return alignment::Owner::External; }
-  if (RestartRequired()) return CurrentOwner();
-  // Feed raw samples even while searching; only the owner may publish a changed pose.
-  auto candidate = p;
-  bool changed = Apply(id, candidate);
-  bool owns = CurrentOwner() == alignment::Owner::Camera;
-  EngineEnabled(owns);
-  if (!externalFence.CommitIfRunning([&] {
-    if (owns && changed) p = candidate;
-  })) return alignment::Owner::External;
-  return CurrentOwner();
-}
+void EngineStopEffects() noexcept { EngineSetEffects(false, false); }
 }
 #else
 extern "C" __declspec(dllexport) void *HmdDriverFactory(const char *name, int *ret) {
