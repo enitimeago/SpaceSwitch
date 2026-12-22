@@ -8,9 +8,9 @@ still differs:
   (`ProfileStore.cpp`, on the registry through `Configuration.cpp`) and pose ownership
   arbitration (`AlignmentOwnership.h`).
 - **Engines:**
-  - *Lighthouse calibration* derived from SpaceSync: vendored driver math plus a SpaceSwitch-owned
-    overlay calibration solver (`CalibrationSolver.{h,cpp}`) and pipeline. See
-    `docs/upstream-porting.md`.
+  - *Lighthouse calibration* derived from SpaceSync: vendored driver math under a SpaceSwitch-owned
+    driver engine (`LighthouseEngine.{h,cpp}`), plus a SpaceSwitch-owned overlay calibration solver
+    (`CalibrationSolver.{h,cpp}`) and pipeline. See `docs/upstream-porting.md`.
   - *Cameras*: embedded QuestLHSync (`3rdparty/QuestLHSync`) behind `QuestLHSyncEmbedded.*`. See
     `docs/questlhsync-updates.md`.
 - **Modes:** Automatic, Lighthouse calibration and Cameras. Internal types, protocol status and UI
@@ -20,8 +20,10 @@ still differs:
 
 Update this list as the restructure lands.
 
-- SpaceSync's `ServerTrackedDeviceProvider` is still the host and calls into `qlhs::` directly. There
-  is no shared engine interface yet.
+- The host (`ServerTrackedDeviceProvider`) calls `LighthouseEngine` and `qlhs::` directly. There is no
+  shared engine interface yet.
+- The host doesn't decide who owns the poses: that, the selected method and the check for other drivers
+  are still in the camera adapter (`QuestLHSyncEmbedded.cpp`).
 - Some names still refer to projects, such as `Owner::SpaceSync` in `AlignmentOwnership.h`.
 - Status is still pieced together from `alignmentOwner`, `yieldReason` and `cameraInitReason`, and the
   UI still shows cameras as a tab beside Calibration.

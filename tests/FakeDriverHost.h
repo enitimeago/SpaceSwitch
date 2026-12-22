@@ -2,8 +2,8 @@
 // The driver's surroundings, for tests that compile its real source: SteamVR, the hooks, the camera engine,
 // the clock and the local app data folder. Include it once, in the test's .cpp, before anything else.
 //
-// ServerTrackedDeviceProvider.cpp is compiled in here, as the clock and folder are replaced by the macros
-// below and so only reach code included after them. If part of the provider moves to another .cpp, include
+// ServerTrackedDeviceProvider.cpp and LighthouseEngine.cpp are compiled in here, as the clock and folder are replaced by
+// the macros below and so only reach code included after them. If part of either moves to another .cpp, include
 // that here too. Compiled separately it would use the real ones.
 //
 // IPCServer is left to the test: a stub where the pipe doesn't matter, the real one otherwise.
@@ -33,6 +33,7 @@ static HRESULT FakeKnownFolder(REFKNOWNFOLDERID, DWORD, HANDLE, PWSTR* out)
 #define QueryPerformanceCounter FakeCounter
 #define QueryPerformanceFrequency FakeFrequency
 #define SHGetKnownFolderPath FakeKnownFolder
+#include "src/driver/LighthouseEngine.cpp"
 #include "src/driver/ServerTrackedDeviceProvider.cpp"
 #undef QueryPerformanceCounter
 #undef QueryPerformanceFrequency
