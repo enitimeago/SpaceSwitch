@@ -101,10 +101,12 @@ def consistency_problems():
 
 
 def main():
-    files = subprocess.run(["git", "ls-files"], capture_output=True, text=True, check=True).stdout.split("\n")
+    # New files count too, or the check passes until they are committed.
+    files = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True, check=True).stdout.split("\n")
     problems = []
     for path in files:
-        if not path or path.startswith(SKIP_PREFIXES) or path.endswith(SKIP_SUFFIXES):
+        # Git lists another checkout in here, such as a worktree, as a folder: 'name/'.
+        if not path or path.endswith("/") or path.startswith(SKIP_PREFIXES) or path.endswith(SKIP_SUFFIXES):
             continue
         try:
             text = open(path, encoding="utf-8").read()

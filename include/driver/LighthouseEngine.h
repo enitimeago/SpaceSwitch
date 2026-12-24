@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include "IPCServer.h"
 #include "OneEuroFilter.h"
 #include "AlignmentEstimator.h"
 #include "KalmanFilter.h"
@@ -11,10 +10,8 @@
 #include "StayAligned.h"
 #include "UniverseProbe.h"
 #include "UniverseLock.h"
-#include "QuestLHSyncEmbedded.h"
 #include "AlignmentPoseState.h"
-#include "HeadsetIdentity.h"
-#include "PoseDelivery.h"
+#include "Protocol.h"
 
 #include <openvr_driver.h>
 
@@ -23,62 +20,26 @@
 #include <memory>
 #include <mutex>
 
-class ServerTrackedDeviceProvider : public vr::IServerTrackedDeviceProvider
+// Lighthouse calibration's side of the driver: SpaceSync's pose handling, on the calibration the overlay sends.
+// The host (DriverHost) holds its alignmentMutex around every call except Init, which runs
+// before the hooks and the pipe server start.
+class LighthouseEngine
 {
 public:
-	////// Start vr::IServerTrackedDeviceProvider functions
-
-	/** initializes the driver. This will be called before any other methods are called. */
-	virtual vr::EVRInitError Init(vr::IVRDriverContext *pDriverContext) override;
-
-	/** cleans up the driver right before it is unloaded */
-	virtual void Cleanup() override;
-
-	/** Returns the version of the ITrackedDeviceServerDriver interface used by this driver */
-	virtual const char * const *GetInterfaceVersions() { return vr::k_InterfaceVersions; }
-
-	/** Allows the driver do to some work in the main loop of the server. */
-	virtual void RunFrame() { qlhs::RunFrame(); }
-
-	/** Returns true if the driver wants to block Standby mode. */
-	virtual bool ShouldBlockStandbyMode() { return false; }
-
-	/** Called when the system is entering Standby mode. The driver should switch itself into whatever sort of low-power
-	* state it has. */
-	virtual void EnterStandby() { }
-
-	/** Called when the system is leaving Standby mode. The driver should switch itself back to
-	full operation. */
-	virtual void LeaveStandby() { }
-
-	////// End vr::IServerTrackedDeviceProvider functions
-
-	ServerTrackedDeviceProvider() : server(this) { }
-	// SteamVR calls Cleanup() first. Without it, the pipe thread must still stop before the members it uses
-	// go, and most are declared after server, so destroyed before it.
-	~ServerTrackedDeviceProvider() { server.Stop(); }
+	void Init();
 	void SetDeviceTransform(const protocol::SetDeviceTransform &newTransform);
 	void SetHmdTracker(const protocol::SetHmdTracker &cmd);
 	void SetSlamSync(const protocol::SetSlamSync &cmd);
 	void SetOneEuro(const protocol::SetOneEuro &cmd);
 	void SetUniverseLock(const protocol::SetUniverseLock &cmd);
+	// Fills in everything but the ownership and camera fields, which are the host's.
 	void GetStatus(protocol::DriverStatus &status);
-	void SetAlignmentPolicy(const protocol::AlignmentPolicy &);
-	alignment::HeadsetIdentity headsetIdentity;
-	bool headsetResetPending = false;
-	bool ObserveHeadset();
-	template<class Forward>
- void DeliverDevicePose(uint32_t id, const vr::DriverPose_t& pose, Forward forward) {
-  alignment::DeliverPose(alignmentMutex, pose,
-   [&](vr::DriverPose_t& sample) { return RouteDevicePose(id, sample); }, forward);
- }
- bool RouteDevicePose(uint32_t openVRID, vr::DriverPose_t &pose);
-	bool HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
+	// The host calls this when the poses change hands, or the headset changes, which can leave the owner the same.
+	// Either way the alignment is dropped until the overlay sends it again. owns: whether this engine has them now.
+	void OwnershipChanged(bool owns, bool changedHeadset);
+	void HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
 
 private:
-	std::recursive_mutex alignmentMutex;
-	bool shuttingDown = false;
-	alignment::Owner poseOwner = alignment::Owner::SpaceSync;
 	// confidence 0..1 = how much this sample may move the drift estimate.
 	void UpdateDrift(const vr::HmdQuaternion_t &correctedRotation, const double (&correctedPosition)[3],
 		const vr::HmdQuaternion_t &rawRotation, const double (&rawPosition)[3], double confidence, double quality = 1.0);
@@ -339,8 +300,6 @@ private:
 	}
 
 	double SlamToCorrectedScale() const { return SlamToCorrectedScaleBase() * (1.0 + refine.scale); }
-
-	IPCServer server;
 
 	struct DeviceTransform
 	{

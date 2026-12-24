@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Modified by Shinyflvres, 2026-08-23. Part of SpaceSync, a modified version of OpenVR-SpaceOverride by Nyabsi (AGPL-3.0). See NOTICE.md
 
-#include "ServerTrackedDeviceProvider.h"
+#include "LighthouseEngine.h"
 #include "Logging.h"
-#include "InterfaceHookInjector.h"
-
-#include "BuildStamp.h"
-#include "Version.h"
 
 #include <cmath>
 #include <cstdio>
@@ -32,13 +28,8 @@ static double FilterStep(LARGE_INTEGER& lastUpdate, bool primed)
 	return dt;
 }
 
-vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriverContext)
+void LighthouseEngine::Init()
 {
-	TRACE("ServerTrackedDeviceProvider::Init()");
-	VR_INIT_SERVER_DRIVER_CONTEXT(pDriverContext);
-
-	OpenLogFile();
-	LOG(BRAND_NAME " driver " SPACECAL_VERSION_STRING " (%s) loaded", BuildCommit());
 	// Before anything can load the lock file: a status request may load it before the first lock command,
 	// and its load and import messages (which old file was migrated) would otherwise go unlogged.
 	universeLock.log = [](const std::string& s) { LOG("%s", s.c_str()); };
@@ -53,37 +44,10 @@ vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext* pDriver
 	trackerFilter.translation.SetQ(2.5e-7);
   	trackerFilter.translation.SetR(1.0e-5);
 	trackerFilter.translation.SetAdaptiveGain(4.0);
-
-	if (!InjectHooks(pDriverContext)) return vr::VRInitError_Driver_Failed;
-	// Install eagerly too: lighthouse may already have cached the host before our context hook.
-	if (!EnsurePoseHooks(pDriverContext)) {
-		LOG("Pose hooks unavailable; refusing to initialise alignment engines");
-		DisableHooks();
-		return vr::VRInitError_Driver_Failed;
-	}
-	qlhs::Init(pDriverContext);
-	server.Run();
-
-	return vr::VRInitError_None;
 }
 
-void ServerTrackedDeviceProvider::Cleanup()
+void LighthouseEngine::SetDeviceTransform(const protocol::SetDeviceTransform& newTransform)
 {
-	LOG(BRAND_NAME " driver unloaded");
-
-	TRACE("ServerTrackedDeviceProvider::Cleanup()");
-	server.Stop();
-	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
-	shuttingDown = true;
-	qlhs::Cleanup();
-	DisableHooks();
-	CloseLogFile();
-	VR_CLEANUP_SERVER_DRIVER_CONTEXT();
-}
-
-void ServerTrackedDeviceProvider::SetDeviceTransform(const protocol::SetDeviceTransform& newTransform)
-{
-	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	if (newTransform.openVRID >= vr::k_unMaxTrackedDeviceCount)
 		return;
 
@@ -102,9 +66,8 @@ void ServerTrackedDeviceProvider::SetDeviceTransform(const protocol::SetDeviceTr
 	tf.enabled = newTransform.enabled;
 }
 
-void ServerTrackedDeviceProvider::SetHmdTracker(const protocol::SetHmdTracker& cmd)
+void LighthouseEngine::SetHmdTracker(const protocol::SetHmdTracker& cmd)
 {
-	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	const bool wasEnabled = hmdTracker.enabled.load(std::memory_order_acquire);
 	if (!cmd.enabled)
 		hmdTracker.enabled.store(false, std::memory_order_release);
@@ -294,7 +257,7 @@ void ServerTrackedDeviceProvider::SetHmdTracker(const protocol::SetHmdTracker& c
 	}
 }
 
-void ServerTrackedDeviceProvider::UpdateEffectiveOffsets()
+void LighthouseEngine::UpdateEffectiveOffsets()
 {
 	effective.rotation = refine.effectiveRotation(hmdTracker.offsetRotation);
 	effective.translation = refine.effectiveTranslation(hmdTracker.offsetRotation, hmdTracker.offsetTranslation);
@@ -304,16 +267,14 @@ void ServerTrackedDeviceProvider::UpdateEffectiveOffsets()
 	effectiveSharedValid = true;
 }
 
-void ServerTrackedDeviceProvider::SetSlamSync(const protocol::SetSlamSync& cmd)
+void LighthouseEngine::SetSlamSync(const protocol::SetSlamSync& cmd)
 {
-	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	if (cmd.openVRID < vr::k_unMaxTrackedDeviceCount)
 		slamSync[cmd.openVRID] = cmd.enabled;
 }
 
-void ServerTrackedDeviceProvider::SetOneEuro(const protocol::SetOneEuro& cmd)
+void LighthouseEngine::SetOneEuro(const protocol::SetOneEuro& cmd)
 {
-	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	auto toParams = [](const protocol::OneEuroParams& p) {
 		oneeuro::Params out;
 		out.minCutoff = p.minCutoff < 0.01 ? 0.01 : p.minCutoff;
@@ -370,15 +331,14 @@ void ServerTrackedDeviceProvider::SetOneEuro(const protocol::SetOneEuro& cmd)
 	}
 }
 
-void ServerTrackedDeviceProvider::SetUniverseLock(const protocol::SetUniverseLock& cmd)
+void LighthouseEngine::SetUniverseLock(const protocol::SetUniverseLock& cmd)
 {
-	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	if (!universeLock.log)
 		universeLock.log = [](const std::string& s) { LOG("%s", s.c_str()); };
 	universeLock.configure(cmd.enabled, cmd.calibrating, cmd.command);
 }
 
-void ServerTrackedDeviceProvider::UpdateDrift(const vr::HmdQuaternion_t& correctedRotation, const double(&correctedPosition)[3],
+void LighthouseEngine::UpdateDrift(const vr::HmdQuaternion_t& correctedRotation, const double(&correctedPosition)[3],
 	const vr::HmdQuaternion_t& rawRotation, const double(&rawPosition)[3], double confidence, double quality)
 {
 	vr::HmdQuaternion_t invTilt = quaternionConjugate(worldTilt);
@@ -456,54 +416,8 @@ void ServerTrackedDeviceProvider::UpdateDrift(const vr::HmdQuaternion_t& correct
 	}
 }
 
-bool ServerTrackedDeviceProvider::ObserveHeadset() {
- auto c = vr::VRProperties()->TrackedDeviceToPropertyContainer(0);
- auto read = [&](vr::ETrackedDeviceProperty property, std::string& value) {
-  char buffer[256]{};
-  vr::ETrackedPropertyError error = vr::TrackedProp_Success;
-  auto size = vr::VRProperties()->GetStringProperty(c, property, buffer, sizeof buffer, &error);
-  if (error != vr::TrackedProp_Success || !size || size > sizeof buffer || !buffer[0]) return false;
-  value = buffer;
-  return true;
- };
- std::string serial, model, system;
- bool serialOK = read(vr::Prop_SerialNumber_String, serial);
- bool modelOK = read(vr::Prop_ModelNumber_String, model);
- bool systemOK = read(vr::Prop_TrackingSystemName_String, system);
- bool changed = headsetIdentity.Observe(serial, model, system, serialOK && modelOK && systemOK);
- // Every distinct observation is logged: identity decides whether cameras need a SteamVR restart.
- static std::string lastSeen;
- std::string seen = serial + " | " + model + " | " + system;
- if (seen != lastSeen) {
-  lastSeen = seen;
-  LOG("Headset identity: serial '%s', model '%s', system '%s'%s", serial.c_str(), model.c_str(), system.c_str(),
-      changed ? " (changed)" : "");
- }
- qlhs::HeadsetObserved(serialOK ? serial : std::string(), changed);
- if (changed) headsetResetPending = true;
- qlhs::SetProfilePending(headsetIdentity.pending);
- return changed;
-}
-void ServerTrackedDeviceProvider::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
- std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- ObserveHeadset();
- // Any NUL ends the serial: debug builds of strncpy_s fill the rest of the buffer with 0xFE.
- if (!std::memchr(policy.serial, 0, sizeof policy.serial) || !headsetIdentity.Accepts(policy.serial)) return;
- if ((unsigned)policy.method > 2) return;
- qlhs::SetMethod(static_cast<alignment::Method>(policy.method));
- headsetIdentity.pending = false;
- qlhs::SetProfilePending(false);
-}
-static_assert(int(protocol::YieldReason::StandaloneQuestLHSync) == int(alignment::Yield::StandaloneQuestLHSync) &&
-	int(protocol::YieldReason::UpstreamSpaceSync) == int(alignment::Yield::UpstreamSpaceSync), "YieldReason mirrors alignment::Yield");
-
-void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
+void LighthouseEngine::GetStatus(protocol::DriverStatus& status)
 {
- std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- status.yieldReason = static_cast<protocol::YieldReason>(qlhs::CurrentYield());
- status.alignmentOwner = static_cast<protocol::AlignmentOwner>(qlhs::CurrentOwner());
- status.cameraInitReason = static_cast<int>(qlhs::Reason());
- status.cameraRestartRequired = qlhs::RestartRequired();
 	status.driftValid = drift.valid;
 	status.mountShiftSuspected = mount.suspected;
 	status.tiltDeg = mount.tiltDeg;
@@ -557,7 +471,7 @@ void ServerTrackedDeviceProvider::GetStatus(protocol::DriverStatus& status)
 	}
 }
 
-void ServerTrackedDeviceProvider::ApplyDrift(vr::DriverPose_t& pose) const
+void LighthouseEngine::ApplyDrift(vr::DriverPose_t& pose) const
 {
 	double slamScale = SlamToCorrectedScale();
 
@@ -584,7 +498,7 @@ void ServerTrackedDeviceProvider::ApplyDrift(vr::DriverPose_t& pose) const
 }
 
 // Follow mode: exact inverse of ApplyDrift, moves a calibrated lighthouse pose into SLAM space.
-void ServerTrackedDeviceProvider::ApplyInverseDrift(vr::DriverPose_t& pose) const
+void LighthouseEngine::ApplyInverseDrift(vr::DriverPose_t& pose) const
 {
 	double slamScale = SlamToCorrectedScale();
 	double invScale = slamScale > 0.0 ? 1.0 / slamScale : 1.0;
@@ -613,7 +527,7 @@ void ServerTrackedDeviceProvider::ApplyInverseDrift(vr::DriverPose_t& pose) cons
 	pose.vecWorldFromDriverTranslation[2] = rotated.v[2];
 }
 
-void ServerTrackedDeviceProvider::RebaseDrift(const stay::Frame& J)
+void LighthouseEngine::RebaseDrift(const stay::Frame& J)
 {
 	if (!drift.valid)
 		return;
@@ -625,7 +539,7 @@ void ServerTrackedDeviceProvider::RebaseDrift(const stay::Frame& J)
 	driftLog.translation = drift.translation;
 }
 
-void ServerTrackedDeviceProvider::StoreHipSample(const vr::DriverPose_t& pose)
+void LighthouseEngine::StoreHipSample(const vr::DriverPose_t& pose)
 {
 	HipSample s;
 	s.valid = pose.poseIsValid && pose.deviceIsConnected && pose.result == vr::TrackingResult_Running_OK;
@@ -643,7 +557,7 @@ void ServerTrackedDeviceProvider::StoreHipSample(const vr::DriverPose_t& pose)
 	hipSample = s;
 }
 
-void ServerTrackedDeviceProvider::ApplyStayAligned(vr::DriverPose_t& pose)
+void LighthouseEngine::ApplyStayAligned(vr::DriverPose_t& pose)
 {
 	stay::Frame c;
 	{
@@ -661,7 +575,7 @@ void ServerTrackedDeviceProvider::ApplyStayAligned(vr::DriverPose_t& pose)
 	pose.vecWorldFromDriverTranslation[2] = t.v[2];
 }
 
-void ServerTrackedDeviceProvider::StayAlignedStep(double nowSeconds, double hmdTime, const vr::HmdQuaternion_t& rawRotation, const double(&rawPosition)[3])
+void LighthouseEngine::StayAlignedStep(double nowSeconds, double hmdTime, const vr::HmdQuaternion_t& rawRotation, const double(&rawPosition)[3])
 {
 	bool reset = stayResetPending.exchange(false);
 	bool wanted = stayWanted.load();
@@ -760,7 +674,7 @@ void ServerTrackedDeviceProvider::StayAlignedStep(double nowSeconds, double hmdT
 	}
 }
 
-bool ServerTrackedDeviceProvider::DetectHmdFrameJump(const vr::DriverPose_t& pose, double& jumpYaw, vr::HmdVector3d_t& jumpTranslation)
+bool LighthouseEngine::DetectHmdFrameJump(const vr::DriverPose_t& pose, double& jumpYaw, vr::HmdVector3d_t& jumpTranslation)
 {
 	vr::HmdQuaternion_t rotation = quaternionNormalize(pose.qWorldFromDriverRotation);
 	vr::HmdVector3d_t translation = vecFromArray(pose.vecWorldFromDriverTranslation);
@@ -795,7 +709,7 @@ bool ServerTrackedDeviceProvider::DetectHmdFrameJump(const vr::DriverPose_t& pos
 	return true;
 }
 
-bool ServerTrackedDeviceProvider::DetectHmdKinematicJump(const vr::DriverPose_t& pose, const vr::HmdQuaternion_t& rawRotation, const double(&rawPosition)[3], double hmdTime)
+bool LighthouseEngine::DetectHmdKinematicJump(const vr::DriverPose_t& pose, const vr::HmdQuaternion_t& rawRotation, const double(&rawPosition)[3], double hmdTime)
 {
 	auto& k = hmdKinematics;
 	vr::HmdVector3d_t position = vecFromArray(rawPosition);
@@ -827,7 +741,7 @@ bool ServerTrackedDeviceProvider::DetectHmdKinematicJump(const vr::DriverPose_t&
 	return jump;
 }
 
-void ServerTrackedDeviceProvider::CompensateLatency(uint32_t openVRID, vr::DriverPose_t& pose)
+void LighthouseEngine::CompensateLatency(uint32_t openVRID, vr::DriverPose_t& pose)
 {
 	auto& slot = predictors[openVRID];
 	double tauPos = latencyTauPos.load();
@@ -891,7 +805,7 @@ void ServerTrackedDeviceProvider::CompensateLatency(uint32_t openVRID, vr::Drive
 	}
 }
 
-void ServerTrackedDeviceProvider::StoreTrackerSample(const vr::DriverPose_t& pose)
+void LighthouseEngine::StoreTrackerSample(const vr::DriverPose_t& pose)
 {
 	TrackerSample s;
 	s.valid = true;
@@ -1031,13 +945,13 @@ void ServerTrackedDeviceProvider::StoreTrackerSample(const vr::DriverPose_t& pos
 	clock.addTrackerPose(nominal, s.rotation, headPoint);
 }
 
-ServerTrackedDeviceProvider::TrackerSample ServerTrackedDeviceProvider::LoadTrackerSample()
+LighthouseEngine::TrackerSample LighthouseEngine::LoadTrackerSample()
 {
 	std::lock_guard<std::mutex> lock(trackerSampleMutex);
 	return trackerSample;
 }
 
-void ServerTrackedDeviceProvider::NoteTrackerState(bool trackerOK, bool usingSlam, const vr::TrackedDevicePose_t& tp,
+void LighthouseEngine::NoteTrackerState(bool trackerOK, bool usingSlam, const vr::TrackedDevicePose_t& tp,
 	double trackerYawDeg, bool relativeYawValid, double relativeYawDeg)
 {
 	auto& st = trackerState;
@@ -1102,35 +1016,23 @@ void ServerTrackedDeviceProvider::NoteTrackerState(bool trackerOK, bool usingSla
 	st.lastResult = tp.eTrackingResult;
 }
 
-bool ServerTrackedDeviceProvider::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
+void LighthouseEngine::OwnershipChanged(bool owns, bool changedHeadset)
 {
- std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- if (shuttingDown) return true;
- ObserveHeadset();
- bool changedHeadset = headsetResetPending; headsetResetPending = false;
- auto owner = qlhs::CurrentOwner();
- auto camera = owner == alignment::Owner::External || headsetIdentity.pending
-   ? qlhs::PoseResult{owner, false, true} : qlhs::Pose(id, pose);
- // Identity changes reset state even when the alignment owner stays SpaceSync.
- alignment::ChangeOwner(poseOwner, camera.owner, transforms, deviceFilters, [&] {
-   protocol::SetHmdTracker off{};
-   off.enabled = false;
-   SetHmdTracker(off);
-   noTrackerKeep.valid = false;
-   stayWanted = false;
-   stayRunning = false;
-   if (changedHeadset) universeLock.SetEnabled(false);
-   universeLock.SetEnabled(camera.owner == alignment::Owner::SpaceSync);
- }, changedHeadset);
- if (!camera.forwarded) return false;
- if (camera.owner != alignment::Owner::SpaceSync) return true;
- return HandleDevicePoseUpdated(id, pose);
+	alignment::ClearPoseState(transforms, deviceFilters);
+	protocol::SetHmdTracker off{};
+	off.enabled = false;
+	SetHmdTracker(off);
+	noTrackerKeep.valid = false;
+	stayWanted = false;
+	stayRunning = false;
+	if (changedHeadset) universeLock.SetEnabled(false);
+	universeLock.SetEnabled(owns);
 }
 
-bool ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t& pose)
+void LighthouseEngine::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t& pose)
 {
 	if (openVRID >= vr::k_unMaxTrackedDeviceCount)
-		return true;
+		return;
 
 	{
 		LARGE_INTEGER probeNow;
@@ -1610,7 +1512,7 @@ bool ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 				}
 
 				NoteTrackerState(trackerOK, true, tpLog, quaternionYawDeg(ts.rotation), relativeYawValid, relativeYaw);
-				return true;
+				return;
 			}
 
 			vr::PropertyContainerHandle_t container = vr::VRProperties()->TrackedDeviceToPropertyContainer(openVRID);
@@ -1808,6 +1710,4 @@ bool ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 			ApplyDrift(pose);
 		}
 	}
-
-	return true;
 }

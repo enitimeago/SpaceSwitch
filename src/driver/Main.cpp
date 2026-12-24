@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include "Main.h"
-#include "ServerTrackedDeviceProvider.h"
+#include "DriverHost.h"
 #include "Logging.h"
 
 #include <cstdio>
@@ -14,7 +14,7 @@
 #define EXPORT_FUNC extern "C"
 #endif
 
-ServerTrackedDeviceProvider g_server;
+DriverHost g_server;
 
 EXPORT_FUNC void* HmdDriverFactory(const char *pInterfaceName, int *pReturnCode)
 {

@@ -3,7 +3,7 @@
 #include "Logging.h"
 #include "Hooking.h"
 #include "InterfaceHookInjector.h"
-#include "ServerTrackedDeviceProvider.h"
+#include "DriverHost.h"
 #include "Main.h"
 #include <atomic>
 #include <mutex>
@@ -49,7 +49,7 @@ static bool pose005Ready = false, pose006Ready = false;
 static void *DetourGetGenericInterface(void* _this, const char *pchInterfaceVersion, vr::EVRInitError *peError)
 {
 	if (stopping.load()) return GetGenericInterfaceHook.originalFunc(_this, pchInterfaceVersion, peError);
-	TRACE("ServerTrackedDeviceProvider::DetourGetGenericInterface(%s)", pchInterfaceVersion);
+	TRACE("DriverHost::DetourGetGenericInterface(%s)", pchInterfaceVersion);
 	auto originalInterface = GetGenericInterfaceHook.originalFunc(_this, pchInterfaceVersion, peError);
 
 	std::lock_guard<std::mutex> administration(hookAdministration);

@@ -3,7 +3,7 @@
 
 #include "IPCServer.h"
 #include "Logging.h"
-#include "ServerTrackedDeviceProvider.h"
+#include "DriverHost.h"
 
 void IPCServer::HandleRequest(const protocol::Request &request, protocol::Response &response)
 {

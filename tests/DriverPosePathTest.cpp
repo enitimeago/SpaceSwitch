@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Characterization tests for the driver's pose path: what ServerTrackedDeviceProvider delivers to SteamVR for
+// Characterization tests for the driver's pose path: what DriverHost delivers to SteamVR for
 // the poses and commands it is given. They go only through its public interface (commands, DeliverDevicePose,
 // GetStatus), so they should keep holding when the host is restructured (docs/architecture.md).
 //
@@ -107,7 +107,7 @@ static const uint32_t Headset = 0, HeadTracker = 3, Controller = 5, SlamControll
 struct Session
 {
 	FakeSteamVR steamvr;
-	std::unique_ptr<ServerTrackedDeviceProvider> driver;
+	std::unique_ptr<DriverHost> driver;
 
 	enum Files { Fresh, KeepFiles }; // KeepFiles: what the previous session saved is still there
 	explicit Session(Files files = Fresh)
@@ -117,7 +117,7 @@ struct Session
 		qlhs::Reset();
 		fakeTicks += 1000000;
 		vr::CleanupDriverContext(); // forget the previous session's SteamVR
-		driver = std::make_unique<ServerTrackedDeviceProvider>();
+		driver = std::make_unique<DriverHost>();
 		if (driver->Init(&steamvr) != vr::VRInitError_None)
 		{
 			std::printf("FAIL driver did not initialise\n");
@@ -125,11 +125,12 @@ struct Session
 		}
 	}
 
-	// What SteamVR receives for this pose; false if nothing.
+	// What SteamVR receives for this pose. Whoever owns the poses, it must be delivered exactly once.
 	bool Send(uint32_t id, const vr::DriverPose_t& in, vr::DriverPose_t& out)
 	{
 		int delivered = 0;
 		driver->DeliverDevicePose(id, in, [&](const vr::DriverPose_t& p) { out = p; ++delivered; });
+		if (delivered != 1) expect(false, "every pose is delivered exactly once");
 		return delivered == 1;
 	}
 	bool Untouched(uint32_t id, const vr::DriverPose_t& in) { vr::DriverPose_t out = {}; return Send(id, in, out) && Identical(in, out); }
@@ -372,10 +373,7 @@ static void TestOwners()
 		expect(s.Status().alignmentOwner == protocol::AlignmentOwner::Camera, "status says so");
 		s.Calibrate(Controller, SomeCalibration);
 		expect(s.Send(Controller, in, out) && Identical(out, want), "a calibration sent meanwhile isn't applied");
-		qlhs::forwards = false;
-		expect(!s.Send(Controller, in, out), "a pose the camera engine withholds isn't delivered");
-		qlhs::forwards = true;
-		qlhs::owner = Owner::SpaceSync;
+		qlhs::owner = Owner::Lighthouse;
 		expect(s.Untouched(Controller, in), "handing back clears the calibration until the overlay sends it again");
 		s.Calibrate(Controller, SomeCalibration);
 		below("which then applies (mm)", DistanceMm(s.World(Controller, in), SomeCalibration * SomePose), 1e-6);
@@ -449,7 +447,7 @@ static void TestOwners()
 		expect(s.Status().driftValid, "aligned before");
 		qlhs::owner = Owner::Camera;
 		play.Frame();
-		qlhs::owner = Owner::SpaceSync;
+		qlhs::owner = Owner::Lighthouse;
 		play.Frame();
 		expect(!s.Status().driftValid, "alignment dropped after");
 		expect(Identical(play.controllerOut, room.ControllerPose()), "controller untouched after");
@@ -463,7 +461,10 @@ static void TestOwners()
 		s.Calibrate(Controller, SomeCalibration);
 		s.World(Controller, in);
 		s.steamvr.serial = "HEADSET-B";
+		qlhs::poseCalls = 0;
 		expect(s.Untouched(Controller, in), "calibration dropped");
+		expect(s.Untouched(Headset, in) && s.Untouched(Station1, in), "headset and base station poses still arrive, untouched");
+		expect(qlhs::poseCalls == 0, "the camera engine doesn't see any of them");
 		s.Calibrate(Controller, SomeCalibration);
 		expect(s.Untouched(Controller, in), "still off if only the calibration is sent");
 		protocol::AlignmentPolicy policy{};
@@ -473,7 +474,7 @@ static void TestOwners()
 		expect(s.Untouched(Controller, in) && qlhs::method == alignment::Method::Automatic, "a policy for the old headset is ignored");
 		strcpy_s(policy.serial, "HEADSET-B");
 		s.driver->SetAlignmentPolicy(policy);
-		expect(qlhs::method == alignment::Method::SpaceSync, "a policy for the new headset is accepted");
+		expect(qlhs::method == alignment::Method::Lighthouse, "a policy for the new headset is accepted");
 		s.World(Controller, in);
 		s.Calibrate(Controller, SomeCalibration);
 		below("and its calibration applies (mm)", DistanceMm(s.World(Controller, in), SomeCalibration * SomePose), 1e-6);
@@ -506,6 +507,13 @@ static void TestOwners()
 		s.World(Controller, in);
 		s.driver->Cleanup();
 		expect(s.Untouched(Controller, in), "calibrated device");
+		expect(s.Untouched(Headset, in), "headset");
+	}
+
+	section("a device index past SteamVR's limit");
+	{
+		Session s;
+		expect(s.Untouched(vr::k_unMaxTrackedDeviceCount, in), "passes through untouched");
 	}
 }
 
@@ -804,7 +812,7 @@ static void TestBaseStationLock()
 		vr::DriverPose_t out = {}, want = room.Reported(SomePose, 0);
 		want.vecWorldFromDriverTranslation[1] += 10.0;
 		expect(s.Send(Controller, room.Reported(SomePose, 0), out) && Identical(out, want), "doesn't touch poses the cameras own");
-		qlhs::owner = alignment::Owner::SpaceSync;
+		qlhs::owner = alignment::Owner::Lighthouse;
 		room.Frame(SomePose, 0);
 		s.Calibrate(Controller, SomeCalibration);
 		SamePlace("holds again after they hand back (mm)", room.Frame(SomePose, 0), held);

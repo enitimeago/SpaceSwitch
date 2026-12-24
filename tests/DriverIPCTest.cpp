@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Characterization tests for the driver's end of the pipe: the real IPCServer and ServerTrackedDeviceProvider,
+// Characterization tests for the driver's end of the pipe: the real IPCServer and DriverHost,
 // sent raw messages the way an overlay, or one built with another protocol layout, would send them. They go
 // only through the pipe, so they should keep holding when the host is restructured (docs/architecture.md).
 // The overlay's side of the handshake is in IPCHandshakeTest.cpp.
@@ -144,14 +144,14 @@ struct Client
 struct Driver
 {
 	FakeSteamVR steamvr;
-	std::unique_ptr<ServerTrackedDeviceProvider> provider;
+	std::unique_ptr<DriverHost> provider;
 
 	Driver()
 	{
 		qlhs::Reset();
 		fakeTicks += 1000000;
 		vr::CleanupDriverContext(); // forget the previous session's SteamVR
-		provider = std::make_unique<ServerTrackedDeviceProvider>();
+		provider = std::make_unique<DriverHost>();
 		if (provider->Init(&steamvr) != vr::VRInitError_None)
 		{
 			std::printf("FAIL driver did not initialise\n");

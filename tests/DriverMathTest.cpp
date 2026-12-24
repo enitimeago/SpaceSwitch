@@ -110,7 +110,7 @@ static void TestKalman()
 {
 	section("KalmanFilterXYZ: the tracker position filter");
 
-	// The provider's settings (ServerTrackedDeviceProvider.cpp).
+	// The Lighthouse engine's settings (LighthouseEngine.cpp).
 	auto make = [](double adaptive) {
 		KalmanFilterXYZ f;
 		f.SetQ(2.5e-7);

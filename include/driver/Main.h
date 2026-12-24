@@ -2,5 +2,5 @@
 
 #pragma once
 
-class ServerTrackedDeviceProvider;
-extern ServerTrackedDeviceProvider g_server;
+class DriverHost;
+extern DriverHost g_server;
