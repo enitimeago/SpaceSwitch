@@ -135,10 +135,11 @@ static_assert(SameValue(protocol::YieldReason::None, alignment::Yield::None) &&
 void DriverHost::GetStatus(protocol::DriverStatus& status)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- // Or it would report the new owner along with the alignment of the old one.
- UpdatePoseOwner(alignment::CurrentOwner());
+ // Or it would report the new owner along with the alignment of the old one. Read once: cameras can change it any time.
+ const auto owner = alignment::CurrentOwner();
+ UpdatePoseOwner(owner);
  status.yieldReason = static_cast<protocol::YieldReason>(alignment::CurrentYield());
- status.alignmentOwner = static_cast<protocol::AlignmentOwner>(alignment::CurrentOwner());
+ status.alignmentOwner = static_cast<protocol::AlignmentOwner>(owner);
  status.cameraInitReason = static_cast<int>(qlhs::Reason());
  status.cameraRestartRequired = qlhs::RestartRequired();
  lighthouse.GetStatus(status);
