@@ -80,6 +80,8 @@ Close SteamVR and run the SpaceSwitch installer. Accept its offer to unregister 
 
 The same goes for **LHSync** on the PC: while its driver is registered the built-in cameras do not start, and once it loads SpaceSwitch leaves all poses alone. The SpaceSwitch installer does not unregister it. To use the built-in cameras, close SteamVR and uninstall LHSync from Windows Settings.
 
+**LHSync's headset parts replace QuestLHSync's**, and uninstalling LHSync on the PC does not bring the old one back. To return to the matching 1.28 module, remove LHSync's from the headset (Quest: the `lhsync` module in Magisk; Steam Frame: `sh ~/.local/share/lhsync/uninstall.sh`), then install QuestLHSync's again.
+
 For a custom standalone driver location, close SteamVR and run the following with your actual SteamVR and driver paths:
 
 ```bat

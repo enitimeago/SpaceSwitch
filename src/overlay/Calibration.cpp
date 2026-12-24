@@ -1077,7 +1077,7 @@ void StartCalibration()
 	if (CalCtx.externalAligner)
 	{
 		CalCtx.Log(CalCtx.driverStatus.yieldReason == protocol::YieldReason::StandaloneQuestLHSync
-			? "QuestLHSync or LHSync is aligning this headset. Disable its SteamVR add-on to calibrate with SpaceSwitch.\n"
+			? "QuestLHSync's or LHSync's driver is loaded, so SpaceSwitch is standing by. Disable its SteamVR add-on to calibrate with SpaceSwitch.\n"
 			: "QuestLHSync is aligning this headset. Disable its SteamVR add-on to calibrate with SpaceSwitch.\n");
 		return;
 	}
