@@ -69,10 +69,15 @@ private:
 	// Tells the Lighthouse engine if the poses changed hands or the headset changed, which clears its alignment.
 	// Must come before any alignment the overlay sends, or the next pose would clear that too, and before status.
 	void UpdatePoseOwner(alignment::Owner owner);
+	const char* OwnerReason(alignment::Owner owner) const;
 
 	std::recursive_mutex alignmentMutex;
 	bool shuttingDown = false;
 	alignment::Owner poseOwner = alignment::Owner::Lighthouse;
+	bool poseOwnerLogged = false;
+	// As the overlay last sent it, for the log. AlignmentArbiter keeps the one that counts.
+	alignment::Method method = alignment::Method::Automatic;
+	bool methodKnown = false;
 
 	IPCServer server;
 	LighthouseEngine lighthouse;

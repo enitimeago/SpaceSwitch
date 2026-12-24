@@ -482,6 +482,88 @@ static void TestHeadsetsCamerasCannotUse()
 	}
 }
 
+// Runs steps with the driver's log in a file, and returns the lines about the method and the owner.
+static std::vector<std::string> HandOffLog(const std::function<void()>& steps)
+{
+	const auto path = fakeAppData / "handoff.log";
+	FILE* const before = LogFile;
+	LogFile = std::fopen(path.string().c_str(), "w");
+	if (!LogFile) { std::printf("FAIL can't write %s\n", path.string().c_str()); std::exit(1); }
+	steps();
+	std::fclose(LogFile);
+	LogFile = before;
+	std::vector<std::string> lines;
+	std::ifstream in(path);
+	for (std::string line; std::getline(in, line);)
+	{
+		line.erase(0, std::strlen("[00:00:00] "));
+		if (line.rfind("Alignment method: ", 0) == 0 || line.rfind("Pose owner: ", 0) == 0) lines.push_back(line);
+	}
+	return lines;
+}
+static void ExpectLog(const char* what, const std::vector<std::string>& got, const std::vector<std::string>& want)
+{
+	expect(got == want, what);
+	if (got != want) for (const auto& line : got) std::printf("     got: %s\n", line.c_str());
+}
+
+static void TestLog()
+{
+	section("the log tells every hand-off, once, and why");
+	ExpectLog("methods and cameras", HandOffLog([] {
+		Session s;
+		for (int i = 0; i < 3; ++i) { s.Policy(Method::Automatic, "HEADSET-A"); s.Send(Controller); s.Status(); }
+		engine->connecting = true; s.Send(Controller); s.Send(Controller);
+		engine->hiding = true; s.Send(Controller);
+		engine->hiding = false; engine->holding = true; s.Send(Controller);
+		s.Policy(Method::Lighthouse, "HEADSET-A"); s.Send(Controller); s.Send(Controller);
+		s.Policy(Method::Cameras, "HEADSET-A"); s.Send(Controller);
+		engine->connecting = engine->holding = false; s.Send(Controller);
+	}), {
+		"Alignment method: Automatic",
+		"Pose owner: Lighthouse calibration (cameras not connected)",
+		"Pose owner: Lighthouse calibration -> cameras (cameras connecting)",
+		"Alignment method: Lighthouse calibration",
+		"Pose owner: cameras -> Lighthouse calibration (selected)",
+		"Alignment method: Cameras",
+		"Pose owner: Lighthouse calibration -> cameras (cameras have an alignment)",
+		"Pose owner: cameras -> nobody (cameras not connected)",
+	});
+	ExpectLog("another headset", HandOffLog([] {
+		Session s;
+		engine->holding = true;
+		s.Send(Controller);
+		s.steamvr.serial = "HEADSET-B";
+		s.Send(Controller);
+		s.Policy(Method::Automatic, "HEADSET-B"); s.Send(Controller);
+	}), {
+		"Pose owner: cameras (cameras have an alignment)",
+		"Pose owner: cameras -> nobody (waiting for this headset's profile)",
+		"Alignment method: Automatic",
+		"Pose owner: nobody -> Lighthouse calibration (cameras unavailable until SteamVR restarts: the headset changed)",
+	});
+	for (const auto& [headset, why] : { std::pair{ Camera::WiredHeadset, "wired headset" }, std::pair{ Camera::UnsupportedHeadset, "unsupported headset" } })
+		ExpectLog(why, HandOffLog([headset = headset] {
+			Session s;
+			engine->headset = headset;
+			s.Policy(Method::Cameras, "HEADSET-A"); s.Send(Controller);
+		}), {
+			"Alignment method: Cameras",
+			std::string("Pose owner: nobody (cameras unavailable: ") + why + ")",
+		});
+	for (const auto& other : otherDrivers)
+		ExpectLog(other.name, HandOffLog([&] {
+			Session s;
+			s.Send(Controller);
+			Load(other);
+			s.Send(Controller); s.Send(Controller);
+		}), {
+			"Pose owner: Lighthouse calibration (cameras not connected)",
+			std::string("Pose owner: Lighthouse calibration -> another driver (") +
+				(other.reason == Reason::UpstreamSpaceSync ? "SpaceSync is loaded)" : "standalone QuestLHSync or LHSync is loaded)"),
+		});
+}
+
 static void TestHeadsetChange()
 {
 	section("the headset the cameras are bound to is replaced");
@@ -619,6 +701,7 @@ int main(int argc, char** argv)
 	TestTakeover();
 	TestBothOtherDrivers();
 	TestHandOff();
+	TestLog();
 	TestHeadsetsCamerasCannotUse();
 	TestHeadsetChange();
 	TestEffects();

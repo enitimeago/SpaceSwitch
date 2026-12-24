@@ -109,6 +109,50 @@ bool DriverHost::ObserveHeadset() {
  alignment::SetProfilePending(headsetIdentity.pending);
  return changed;
 }
+static const char* MethodName(alignment::Method method) {
+ switch (method) {
+  case alignment::Method::Automatic: return "Automatic";
+  case alignment::Method::Cameras: return "Cameras";
+  case alignment::Method::Lighthouse: return "Lighthouse calibration";
+ }
+ return "unknown";
+}
+static const char* OwnerName(alignment::Owner owner) {
+ switch (owner) {
+  case alignment::Owner::Nobody: return "nobody";
+  case alignment::Owner::Lighthouse: return "Lighthouse calibration";
+  case alignment::Owner::Camera: return "cameras";
+  case alignment::Owner::External: return "another driver";
+ }
+ return "unknown";
+}
+static const char* CamerasNotUsed(alignment::CameraAvailability cameras) {
+ using enum alignment::CameraAvailability;
+ switch (cameras) {
+  case Available: return "cameras not connected";
+  case NotStarted: return "cameras not started";
+  case Disabled: return "cameras disabled in SteamVR's settings";
+  case StandaloneInstalled: return "cameras unavailable: standalone QuestLHSync or LHSync is installed";
+  case OtherDriverLoaded: return "cameras unavailable: another alignment driver is loaded";
+  case CheckFailed: return "cameras unavailable: couldn't check for other camera drivers";
+  case RestartRequired: return "cameras unavailable until SteamVR restarts: the headset changed";
+  case WiredHeadset: return "cameras unavailable: wired headset";
+  case UnsupportedHeadset: return "cameras unavailable: unsupported headset";
+ }
+ return "unknown";
+}
+// For the log only. The cameras are asked again here, so they may have moved on since the owner was decided.
+const char* DriverHost::OwnerReason(alignment::Owner owner) const {
+ if (owner == alignment::Owner::External)
+  return alignment::Current().status.reason == alignment::Reason::UpstreamSpaceSync ? "SpaceSync is loaded" : "standalone QuestLHSync or LHSync is loaded";
+ if (headsetIdentity.pending) return "waiting for this headset's profile";
+ if (owner == alignment::Owner::Lighthouse && method == alignment::Method::Lighthouse) return "selected";
+ const auto cameras = qlhs::State();
+ if (cameras.holding) return "cameras have an alignment";
+ if (cameras.hiding) return "cameras connected, no alignment yet";
+ if (cameras.connecting) return "cameras connecting";
+ return CamerasNotUsed(cameras.availability);
+}
 void DriverHost::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
  ObserveHeadset();
@@ -116,6 +160,10 @@ void DriverHost::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
  if (!std::memchr(policy.serial, 0, sizeof policy.serial) || !headsetIdentity.Accepts(policy.serial)) return;
  if ((unsigned)policy.method > 2) return;
  alignment::SetMethod(policy.method);
+ // The overlay sends it again and again.
+ if (!methodKnown || policy.method != method) LOG("Alignment method: %s", MethodName(policy.method));
+ method = policy.method;
+ methodKnown = true;
  headsetIdentity.pending = false;
  alignment::SetProfilePending(false);
 }
@@ -136,6 +184,9 @@ void DriverHost::UpdatePoseOwner(alignment::Owner owner)
  bool changedHeadset = headsetResetPending; headsetResetPending = false;
  // Identity changes reset state even when Lighthouse stays the alignment owner.
  if (owner != poseOwner || changedHeadset) lighthouse.OwnershipChanged(owner == alignment::Owner::Lighthouse, changedHeadset);
+ if (!poseOwnerLogged) LOG("Pose owner: %s (%s)", OwnerName(owner), OwnerReason(owner));
+ else if (owner != poseOwner) LOG("Pose owner: %s -> %s (%s)", OwnerName(poseOwner), OwnerName(owner), OwnerReason(owner));
+ poseOwnerLogged = true;
  poseOwner = owner;
 }
 
