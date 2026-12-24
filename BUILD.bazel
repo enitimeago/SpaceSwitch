@@ -474,6 +474,17 @@ cc_test(
     ],
 )
 
+# What the overlay says about each alignment status, and that it is translated.
+cc_test(
+    name = "alignment_text_test",
+    srcs = [
+        "src/overlay/Localization.cpp",
+        "tests/AlignmentTextTest.cpp",
+    ],
+    copts = CXX20 + ["/utf-8"],
+    deps = [":overlay_headers"],
+)
+
 # IPCClient against fake drivers on a private pipe (safe while SteamVR runs).
 cc_test(
     name = "ipc_handshake_test",

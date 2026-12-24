@@ -115,33 +115,19 @@ void DriverHost::SetAlignmentPolicy(const protocol::AlignmentPolicy& policy) {
  // Any NUL ends the serial: debug builds of strncpy_s fill the rest of the buffer with 0xFE.
  if (!std::memchr(policy.serial, 0, sizeof policy.serial) || !headsetIdentity.Accepts(policy.serial)) return;
  if ((unsigned)policy.method > 2) return;
- alignment::SetMethod(static_cast<alignment::Method>(policy.method));
+ alignment::SetMethod(policy.method);
  headsetIdentity.pending = false;
  alignment::SetProfilePending(false);
 }
-// They are cast from one to the other. The protocol still names Lighthouse calibration SpaceSync.
-template<class A, class B> constexpr bool SameValue(A a, B b) { return static_cast<int>(a) == static_cast<int>(b); }
-static_assert(SameValue(protocol::AlignmentMethod::Automatic, alignment::Method::Automatic) &&
-	SameValue(protocol::AlignmentMethod::Cameras, alignment::Method::Cameras) &&
-	SameValue(protocol::AlignmentMethod::SpaceSync, alignment::Method::Lighthouse), "AlignmentMethod mirrors alignment::Method");
-static_assert(SameValue(protocol::AlignmentOwner::Nobody, alignment::Owner::Nobody) &&
-	SameValue(protocol::AlignmentOwner::SpaceSync, alignment::Owner::Lighthouse) &&
-	SameValue(protocol::AlignmentOwner::Camera, alignment::Owner::Camera) &&
-	SameValue(protocol::AlignmentOwner::External, alignment::Owner::External), "AlignmentOwner mirrors alignment::Owner");
-static_assert(SameValue(protocol::YieldReason::None, alignment::Yield::None) &&
-	SameValue(protocol::YieldReason::StandaloneQuestLHSync, alignment::Yield::StandaloneQuestLHSync) &&
-	SameValue(protocol::YieldReason::UpstreamSpaceSync, alignment::Yield::UpstreamSpaceSync), "YieldReason mirrors alignment::Yield");
 
 void DriverHost::GetStatus(protocol::DriverStatus& status)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
- // Or it would report the new owner along with the alignment of the old one. Read once: cameras can change it any time.
- const auto owner = alignment::CurrentOwner();
- UpdatePoseOwner(owner);
- status.yieldReason = static_cast<protocol::YieldReason>(alignment::CurrentYield());
- status.alignmentOwner = static_cast<protocol::AlignmentOwner>(owner);
- status.cameraInitReason = static_cast<int>(qlhs::Reason());
- status.cameraRestartRequired = qlhs::RestartRequired();
+ const auto now = alignment::Current();
+ UpdatePoseOwner(now.owner); // or it would report the new owner along with the alignment of the old one
+ status.state = now.status.state;
+ status.reason = now.status.reason;
+ status.cameras = now.status.cameras;
  lighthouse.GetStatus(status);
 }
 

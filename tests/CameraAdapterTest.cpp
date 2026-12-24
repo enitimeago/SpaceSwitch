@@ -21,6 +21,9 @@ void IPCServer::Stop() { }
 
 using alignment::Method;
 using alignment::Owner;
+using alignment::Reason;
+using alignment::State;
+using Camera = alignment::CameraAvailability;
 
 // --- Checks ---
 
@@ -44,6 +47,7 @@ struct FakeEngine
 	bool connecting = false, hiding = false, holding = false;     // what it claims the headset with
 	bool off = false, steady = true, gravitySetting = true;       // off: wired headset or shutdown
 	bool looked = false; std::string bound;                       // the headset it classified
+	Camera headset = Camera::Available;                           // and what it made of it
 	std::atomic<bool> gravity{ false }, relations{ false };       // effects, as they are now
 	int passes = 0;
 	vr::DriverPose_t raw = {};                                    // the last pose it was given
@@ -74,7 +78,7 @@ namespace qlhs
 	CameraState EngineState()
 	{
 		std::lock_guard<std::recursive_mutex> l(engine->mutex);
-		return { true, engine->connecting, engine->hiding, engine->holding && !engine->off };
+		return { true, engine->connecting, engine->hiding, engine->holding && !engine->off, engine->headset };
 	}
 	std::recursive_mutex& EngineMutex() { return engine->mutex; }
 	// Like QuestLHSync's: the headset's own pose only feeds the solver. Lighthouse devices are aligned (here: moved up
@@ -116,7 +120,7 @@ namespace alignment
 	static void Reset()
 	{
 		method = Method::Automatic;
-		profilePending = upstreamLoaded = upstreamLogged = standaloneLoaded = false;
+		profilePending = upstreamLoaded = upstreamLogged = standaloneLogged = false;
 		externalFence.~ExternalLoadFence();
 		new (&externalFence) qlhs::ExternalLoadFence;
 		qlhs::Reset();
@@ -128,12 +132,11 @@ namespace alignment
 static bool beforeOurs = false; // loaded before our driver, so before anything watches for it
 extern "C" __declspec(dllexport) BOOL TestNotificationHasRun() { return beforeOurs || qlhs::externalFence.Stopped(); }
 
-struct OtherDriver { const char* name; std::string dll; protocol::YieldReason yield; qlhs::InitReason reason; };
+struct OtherDriver { const char* name; std::string dll; Reason reason; };
 static OtherDriver otherDrivers[] = {
-	{ "standalone QuestLHSync", "", protocol::YieldReason::StandaloneQuestLHSync, qlhs::InitReason::Loaded },
-	{ "standalone LHSync", "", protocol::YieldReason::StandaloneQuestLHSync, qlhs::InitReason::Loaded },
-	// Cameras aren't the reason for yielding here, so their own state stays as it was.
-	{ "upstream SpaceSync", "", protocol::YieldReason::UpstreamSpaceSync, qlhs::InitReason::Running },
+	{ "standalone QuestLHSync", "", Reason::StandaloneQuestLHSync },
+	{ "standalone LHSync", "", Reason::StandaloneQuestLHSync },
+	{ "upstream SpaceSync", "", Reason::UpstreamSpaceSync },
 };
 static std::vector<HMODULE> loaded;
 static void Load(const OtherDriver& other)
@@ -208,7 +211,7 @@ struct Session
 		const vr::HmdQuaternion_t r = { 1, 0, 0, 0 };
 		driver->SetDeviceTransform(protocol::SetDeviceTransform(Controller, true, t, r, 1.0));
 	}
-	void Policy(protocol::AlignmentMethod method, const char* serial)
+	void Policy(alignment::Method method, const char* serial)
 	{
 		protocol::AlignmentPolicy policy{};
 		policy.method = method;
@@ -216,9 +219,13 @@ struct Session
 		driver->SetAlignmentPolicy(policy);
 	}
 	protocol::DriverStatus Status() { protocol::DriverStatus s{}; driver->GetStatus(s); return s; }
-	bool OwnedBy(protocol::AlignmentOwner owner) { return Status().alignmentOwner == owner; }
+	bool Is(State state, Reason reason, Camera cameras)
+	{
+		const auto s = Status();
+		return s.state == state && s.reason == reason && s.cameras == cameras;
+	}
+	bool Is(State state) { return Status().state == state; }
 };
-using By = protocol::AlignmentOwner;
 
 static bool Pose(const vr::DriverPose_t& p, double x, double y, bool valid = true)
 {
@@ -264,7 +271,7 @@ static void TestOnePass()
 		engine->hiding = true;
 		expect(Passes(h, Controller, 1, Hidden), "controller: delivered as invalid, not dropped");
 		expect(Passes(h, Station, 1, Untouched), "base station: still shown");
-		h.Policy(protocol::AlignmentMethod::SpaceSync, "HEADSET-A");
+		h.Policy(alignment::Method::Lighthouse, "HEADSET-A");
 		expect(Passes(h, Controller, 1, Untouched), "not hidden if Lighthouse calibration is selected");
 	}
 }
@@ -275,11 +282,11 @@ static void TestNoPass()
 	{
 		Session s(false);
 		s.Calibrate();
-		expect(!engine->started && s.Status().cameraInitReason == int(qlhs::InitReason::Disabled), "switched off in SteamVR's settings: not started");
+		expect(!engine->started && s.Is(State::Lighthouse, Reason::None, Camera::Disabled), "switched off in SteamVR's settings: not started");
 		s.Send(Controller); s.Calibrate();
 		expect(Passes(s, Controller, 0, ByLighthouse), "Lighthouse aligns alone");
-		s.Policy(protocol::AlignmentMethod::Cameras, "HEADSET-A");
-		expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::Nobody), "with Cameras selected, nobody does");
+		s.Policy(alignment::Method::Cameras, "HEADSET-A");
+		expect(Passes(s, Controller, 0, Untouched) && s.Is(State::Unavailable, Reason::CamerasUnavailable, Camera::Disabled), "with Cameras selected, nobody does, and status says why");
 	}
 	{
 		Session s;
@@ -287,9 +294,8 @@ static void TestNoPass()
 		s.Send(Controller);
 		engine->looked = false; // so that only the pending profile keeps them out, not the restart latch
 		s.steamvr.serial = "HEADSET-B";
-		expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::Nobody), "a new headset's profile is pending: nobody aligns");
-		expect(!s.Status().cameraRestartRequired, "cameras stay available, as they hadn't looked at the old one");
-		s.Policy(protocol::AlignmentMethod::Automatic, "HEADSET-B");
+		expect(Passes(s, Controller, 0, Untouched) && s.Is(State::Waiting, Reason::ProfilePending, Camera::Available), "a new headset's profile is pending: nobody aligns");
+		s.Policy(alignment::Method::Automatic, "HEADSET-B");
 		expect(Passes(s, Controller, 1, ByCameras), "they carry on once it arrives");
 	}
 	{
@@ -315,14 +321,12 @@ static void TestTakeover()
 			engine->duringPass = [&] { Load(other); effectsOffAtOnce = !engine->relations && !engine->gravity; };
 			expect(Passes(s, Controller, 1, Untouched), "during the pass: the camera result is discarded");
 			expect(effectsOffAtOnce, "effects stop while the DLL is loading");
-			const auto status = s.Status();
-			expect(status.alignmentOwner == By::External && status.yieldReason == other.yield, "status names the other driver");
-			expect(status.cameraInitReason == int(other.reason), "camera state");
+			expect(s.Is(State::StandingBy, other.reason, Camera::OtherDriverLoaded), "status names the other driver");
 			expect(Passes(s, Controller, 0, Untouched) && Passes(s, Headset, 0, Untouched), "later poses are left alone, unseen by the cameras");
 			qlhs::EngineEnabled(true);
 			expect(!engine->relations && !engine->gravity, "the worker can't turn effects back on");
 			Unload();
-			expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::External), "still so after that DLL is unloaded");
+			expect(Passes(s, Controller, 0, Untouched) && s.Is(State::StandingBy), "still so after that DLL is unloaded");
 		}
 		{
 			Session s;
@@ -330,7 +334,7 @@ static void TestTakeover()
 			s.Send(Controller);
 			engine->afterOwnerCheck = [&] { Load(other); };
 			expect(Passes(s, Controller, 1, Untouched), "after cameras were found to own the pose: still discarded, by the fence");
-			expect(!engine->relations && !engine->gravity && s.OwnedBy(By::External), "effects are off, status says external");
+			expect(!engine->relations && !engine->gravity && s.Is(State::StandingBy), "effects are off, status says external");
 		}
 		{
 			Session s;
@@ -340,7 +344,7 @@ static void TestTakeover()
 			s.driver->DeliverDevicePose(Controller, In, [&](const vr::DriverPose_t& p) { Load(other); out = p; });
 			expect(ByCameras(out), "while SteamVR is given the pose: that pose keeps the camera alignment");
 			expect(!engine->relations && !engine->gravity, "effects are off");
-			expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::External), "the next pose is left alone");
+			expect(Passes(s, Controller, 0, Untouched) && s.Is(State::StandingBy), "the next pose is left alone");
 		}
 		{
 			// The adapter is called directly here, to see which owner it reports for the pose.
@@ -357,7 +361,7 @@ static void TestTakeover()
 			expect(before > 0 && after == 0, "once it is written, nothing asks about other drivers again");
 			Load(other);
 			expect(!engine->relations && !engine->gravity, "one that loads now: effects are off");
-			expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::External), "the next pose is left alone");
+			expect(Passes(s, Controller, 0, Untouched) && s.Is(State::StandingBy), "the next pose is left alone");
 		}
 		{
 			Session s;
@@ -371,23 +375,19 @@ static void TestTakeover()
 		}
 		{
 			Session s(true, &other);
-			const auto status = s.Status();
 			expect(!engine->started, "loaded before our driver: the camera engine isn't started");
-			expect(status.alignmentOwner == By::External && status.yieldReason == other.yield, "status names the other driver");
-			// Unlike later on, upstream SpaceSync counts here: it is why cameras didn't start.
-			expect(status.cameraInitReason == int(qlhs::InitReason::Loaded), "cameras say they didn't start because of it");
+			expect(s.Is(State::StandingBy, other.reason, Camera::OtherDriverLoaded), "status names the other driver");
 			s.Calibrate();
 			expect(Passes(s, Controller, 0, Untouched) && Passes(s, Headset, 0, Untouched), "every pose is left alone");
 			Unload();
-			expect(Passes(s, Controller, 0, Untouched) && s.Status().yieldReason == other.yield, "still so after that DLL is unloaded");
+			expect(Passes(s, Controller, 0, Untouched) && s.Status().reason == other.reason, "still so after that DLL is unloaded");
 		}
 	}
 }
 
 static void TestBothOtherDrivers()
 {
-	// The two answer different questions: the yield reason names the driver to blame, upstream SpaceSync if both are
-	// there, while the camera state remembers whether a standalone QuestLHSync has replaced the built-in cameras.
+	// Whichever came first, status names upstream SpaceSync.
 	const auto& standalone = otherDrivers[0];
 	const auto& upstream = otherDrivers[2];
 	section("both other drivers load: standalone QuestLHSync, then upstream SpaceSync");
@@ -398,10 +398,8 @@ static void TestBothOtherDrivers()
 		Load(standalone);
 		s.Send(Controller);
 		Load(upstream);
-		const auto status = s.Status();
-		expect(status.yieldReason == upstream.yield, "upstream SpaceSync is named");
-		expect(status.cameraInitReason == int(qlhs::InitReason::Loaded), "cameras still count as replaced");
-		expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::External), "poses are left alone");
+		expect(s.Status().reason == upstream.reason, "upstream SpaceSync is named");
+		expect(Passes(s, Controller, 0, Untouched) && s.Is(State::StandingBy), "poses are left alone");
 	}
 	section("both other drivers load: upstream SpaceSync, then standalone QuestLHSync");
 	{
@@ -411,10 +409,8 @@ static void TestBothOtherDrivers()
 		Load(upstream);
 		s.Send(Controller);
 		Load(standalone);
-		const auto status = s.Status();
-		expect(status.yieldReason == upstream.yield, "upstream SpaceSync is still named");
-		expect(status.cameraInitReason == int(qlhs::InitReason::Running), "camera state stays as it was");
-		expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::External), "poses are left alone");
+		expect(s.Status().reason == upstream.reason, "upstream SpaceSync is still named");
+		expect(Passes(s, Controller, 0, Untouched) && s.Is(State::StandingBy), "poses are left alone");
 	}
 }
 
@@ -425,15 +421,15 @@ static void TestHandOff()
 		Session s;
 		s.Calibrate();
 		s.Send(Controller); s.Calibrate();
-		expect(Passes(s, Controller, 1, ByLighthouse) && s.OwnedBy(By::SpaceSync), "Lighthouse aligns");
+		expect(Passes(s, Controller, 1, ByLighthouse) && s.Is(State::Lighthouse), "Lighthouse aligns");
 		engine->connecting = true;
-		expect(Passes(s, Controller, 1, Untouched) && s.OwnedBy(By::Camera), "cameras connecting: they own the poses, unaligned so far");
+		expect(Passes(s, Controller, 1, Untouched) && s.Is(State::Cameras), "cameras connecting: they own the poses, unaligned so far");
 		engine->holding = true;
 		expect(Passes(s, Controller, 1, ByCameras), "cameras aligned");
 		engine->connecting = false;
-		expect(Passes(s, Controller, 1, ByCameras) && s.OwnedBy(By::Camera), "link lost: they keep their alignment");
+		expect(Passes(s, Controller, 1, ByCameras) && s.Is(State::Cameras), "link lost: they keep their alignment");
 		engine->holding = false;
-		expect(Passes(s, Controller, 1, Untouched) && s.OwnedBy(By::SpaceSync), "alignment lost: back to Lighthouse, its old calibration dropped");
+		expect(Passes(s, Controller, 1, Untouched) && s.Is(State::Lighthouse), "alignment lost: back to Lighthouse, its old calibration dropped");
 		expect(!engine->relations && engine->gravity, "base-station averaging off again");
 		s.Calibrate();
 		expect(Passes(s, Controller, 1, ByLighthouse), "it aligns once the overlay sends it again");
@@ -444,21 +440,45 @@ static void TestHandOff()
 		Session s;
 		engine->holding = true;
 		expect(Passes(s, Controller, 1, ByCameras), "Automatic: cameras");
-		s.Policy(protocol::AlignmentMethod::SpaceSync, "HEADSET-A");
-		expect(Passes(s, Controller, 1, Untouched) && s.OwnedBy(By::SpaceSync), "Lighthouse calibration: the camera alignment is no longer applied");
+		s.Policy(alignment::Method::Lighthouse, "HEADSET-A");
+		expect(Passes(s, Controller, 1, Untouched) && s.Is(State::Lighthouse), "Lighthouse calibration: the camera alignment is no longer applied");
 		expect(!engine->relations, "nor their base-station averaging");
 		s.Calibrate();
 		expect(Passes(s, Controller, 1, ByLighthouse), "Lighthouse aligns");
-		s.Policy(protocol::AlignmentMethod::Cameras, "HEADSET-A");
+		s.Policy(alignment::Method::Cameras, "HEADSET-A");
 		expect(Passes(s, Controller, 1, ByCameras) && engine->relations, "Cameras: they take over again");
 	}
 
 	section("Cameras selected, with nothing to align by");
 	{
 		Session s;
-		s.Policy(protocol::AlignmentMethod::Cameras, "HEADSET-A");
+		s.Policy(alignment::Method::Cameras, "HEADSET-A");
 		s.Calibrate();
-		expect(Passes(s, Controller, 1, Untouched) && s.OwnedBy(By::Nobody), "nobody aligns: no fallback to Lighthouse");
+		expect(Passes(s, Controller, 1, Untouched) && s.Is(State::Waiting, Reason::HeadsetModule, Camera::Available), "nobody aligns: no fallback to Lighthouse");
+	}
+}
+
+static void TestHeadsetsCamerasCannotUse()
+{
+	for (const auto headset : { Camera::WiredHeadset, Camera::UnsupportedHeadset })
+	{
+		section(headset == Camera::WiredHeadset ? "a wired headset" : "a headset the cameras don't support");
+		Session s;
+		engine->headset = headset;
+		expect(s.Is(State::Lighthouse, Reason::None, headset), "Automatic: Lighthouse, as before");
+		s.Policy(alignment::Method::Cameras, "HEADSET-A");
+		expect(s.Is(State::Unavailable, Reason::CamerasUnavailable, headset), "Cameras: unavailable, rather than waiting for ever");
+		expect(Passes(s, Controller, 1, Untouched), "and nobody aligns");
+	}
+
+	section("an unsupported headset is replaced");
+	{
+		Session s;
+		engine->headset = Camera::UnsupportedHeadset;
+		s.Policy(alignment::Method::Cameras, "HEADSET-A");
+		s.steamvr.serial = "HEADSET-B";
+		s.Policy(alignment::Method::Cameras, "HEADSET-B");
+		expect(s.Is(State::Unavailable, Reason::CamerasUnavailable, Camera::RestartRequired), "restart needed: the engine's verdict was on the old one");
 	}
 }
 
@@ -471,27 +491,27 @@ static void TestHeadsetChange()
 		expect(Passes(s, Controller, 1, ByCameras), "cameras align the first");
 		s.steamvr.serial = "HEADSET-B";
 		expect(Passes(s, Controller, 0, Untouched), "they get no poses from the second");
-		expect(s.Status().cameraRestartRequired && !engine->relations, "SteamVR restart needed, effects off");
-		s.Policy(protocol::AlignmentMethod::Automatic, "HEADSET-B");
+		expect(s.Is(State::Waiting, Reason::ProfilePending, Camera::RestartRequired) && !engine->relations, "its profile is pending, SteamVR restart needed, effects off");
+		s.Policy(alignment::Method::Automatic, "HEADSET-B");
 		s.Send(Controller); s.Calibrate();
-		expect(Passes(s, Controller, 0, ByLighthouse) && s.OwnedBy(By::SpaceSync), "with its profile, Automatic uses Lighthouse, cameras still out");
-		s.Policy(protocol::AlignmentMethod::Cameras, "HEADSET-B");
-		expect(Passes(s, Controller, 0, Untouched) && s.OwnedBy(By::Nobody), "with Cameras selected, nobody aligns");
+		expect(Passes(s, Controller, 0, ByLighthouse) && s.Is(State::Lighthouse, Reason::None, Camera::RestartRequired), "with its profile, Automatic uses Lighthouse, cameras still out");
+		s.Policy(alignment::Method::Cameras, "HEADSET-B");
+		expect(Passes(s, Controller, 0, Untouched) && s.Is(State::Unavailable, Reason::CamerasUnavailable, Camera::RestartRequired), "with Cameras selected, nobody aligns");
 		s.steamvr.serial = "HEADSET-A";
-		expect(Passes(s, Controller, 0, Untouched) && !s.Status().cameraRestartRequired, "the first is back: no restart needed, its profile is pending");
-		s.Policy(protocol::AlignmentMethod::Automatic, "HEADSET-A");
+		expect(Passes(s, Controller, 0, Untouched) && s.Is(State::Waiting, Reason::ProfilePending, Camera::Available), "the first is back: no restart needed, its profile is pending");
+		s.Policy(alignment::Method::Automatic, "HEADSET-A");
 		expect(Passes(s, Controller, 1, ByCameras) && engine->relations, "cameras align it again");
 	}
 
 	section("the headset is replaced while Lighthouse stays in charge");
 	{
 		Session l;
-		l.Policy(protocol::AlignmentMethod::SpaceSync, "HEADSET-A");
+		l.Policy(alignment::Method::Lighthouse, "HEADSET-A");
 		l.Send(Controller); l.Calibrate();
 		expect(Passes(l, Controller, 1, ByLighthouse), "calibrated for the first");
 		l.steamvr.serial = "HEADSET-B";
-		l.Policy(protocol::AlignmentMethod::SpaceSync, "HEADSET-B"); // before any pose, so the owner never changes
-		expect(Passes(l, Controller, 0, Untouched) && l.OwnedBy(By::SpaceSync), "its calibration doesn't reach the second");
+		l.Policy(alignment::Method::Lighthouse, "HEADSET-B"); // before any pose, so the owner never changes
+		expect(Passes(l, Controller, 0, Untouched) && l.Is(State::Lighthouse), "its calibration doesn't reach the second");
 	}
 }
 
@@ -505,7 +525,7 @@ static void TestEffects()
 		expect(engine->relations, "on");
 		engine->looked = false;
 		s.steamvr.serial = "HEADSET-B";
-		s.Policy(protocol::AlignmentMethod::Automatic, "HEADSET-A"); // late, for the old headset
+		s.Policy(alignment::Method::Automatic, "HEADSET-A"); // late, for the old headset
 		expect(!engine->relations, "a profile becomes pending: off");
 		qlhs::EngineEnabled(true);
 		expect(!engine->relations && engine->gravity, "the worker can't turn them back on; gravity estimation goes on");
@@ -517,8 +537,8 @@ static void TestEffects()
 		// The engine turns out to be bound to another headset, though this one never changed. So no profile is pending,
 		// which would turn the effects off as well, and only the restart latch does.
 		engine->bound = "HEADSET-X";
-		s.Policy(protocol::AlignmentMethod::Automatic, "HEADSET-A");
-		expect(s.Status().cameraRestartRequired && !engine->relations, "the engine is bound to another headset: off");
+		s.Policy(alignment::Method::Automatic, "HEADSET-A");
+		expect(s.Status().cameras == Camera::RestartRequired && !engine->relations, "the engine is bound to another headset: off");
 		qlhs::EngineEnabled(true);
 		expect(!engine->relations, "the worker can't turn them back on");
 	}
@@ -537,7 +557,7 @@ static void TestEffects()
 		Session s;
 		engine->holding = true;
 		s.Send(Controller);
-		s.Policy(protocol::AlignmentMethod::SpaceSync, "HEADSET-A");
+		s.Policy(alignment::Method::Lighthouse, "HEADSET-A");
 		qlhs::EngineEnabled(true);
 		expect(!engine->relations && engine->gravity, "Lighthouse calibration selected: off at the worker's next pass, gravity estimation goes on");
 	}
@@ -599,6 +619,7 @@ int main(int argc, char** argv)
 	TestTakeover();
 	TestBothOtherDrivers();
 	TestHandOff();
+	TestHeadsetsCamerasCannotUse();
 	TestHeadsetChange();
 	TestEffects();
 	TestLocks();

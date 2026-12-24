@@ -9,6 +9,7 @@
 #include <string>
 #include <iostream>
 
+#include "AlignmentText.h"
 #include "Protocol.h"
 
 enum class CalibrationState
@@ -51,12 +52,12 @@ struct CalibrationContext
 
 	bool enabled = false;
 	bool validProfile = false;
-	protocol::AlignmentMethod alignmentMethod = protocol::AlignmentMethod::Automatic;
+	alignment::Method alignmentMethod = alignment::Method::Automatic;
 	bool otherHeadset = false;        // no profile for this headset, but other headsets have one
 	bool externalCameraActive = false;
-	bool externalAligner = false;     // QuestLHSync is aligning this headset: SpaceSync stands by
 	bool lastCalibrationOk = false;   // did the last calibration run succeed
 	protocol::DriverStatus driverStatus = {};
+	bool LighthouseIdle() const { return alignment::LighthouseIdle(driverStatus.state, driverStatus.reason); }
 	bool refinementDirty = false;
 	bool mountRefined = false;
 	std::vector<Eigen::Vector3d> tiltHistory;
@@ -116,7 +117,7 @@ struct CalibrationContext
 
 	void Clear()
 	{
-  alignmentMethod = protocol::AlignmentMethod::Automatic;
+  alignmentMethod = alignment::Method::Automatic;
 		chaperone.geometry.clear();
 		chaperone.standingCenter = vr::HmdMatrix34_t();
 		chaperone.playSpaceSize = vr::HmdVector2_t();

@@ -370,7 +370,7 @@ static void TestOwners()
 		want.vecWorldFromDriverTranslation[1] += 10.0;
 		vr::DriverPose_t out = {};
 		expect(s.Send(Controller, in, out) && Identical(out, want), "only the camera engine's change reaches SteamVR");
-		expect(s.Status().alignmentOwner == protocol::AlignmentOwner::Camera, "status says so");
+		expect(s.Status().state == alignment::State::Cameras, "status says so");
 		s.Calibrate(Controller, SomeCalibration);
 		expect(s.Send(Controller, in, out) && Identical(out, want), "a calibration sent meanwhile isn't applied");
 		qlhs::owner = Owner::Lighthouse;
@@ -506,7 +506,7 @@ static void TestOwners()
 		expect(s.Untouched(Controller, in), "still off if only the calibration is sent");
 		protocol::AlignmentPolicy policy{};
 		strcpy_s(policy.serial, "HEADSET-A");
-		policy.method = protocol::AlignmentMethod::SpaceSync;
+		policy.method = alignment::Method::Lighthouse;
 		s.driver->SetAlignmentPolicy(policy);
 		expect(s.Untouched(Controller, in) && qlhs::method == alignment::Method::Automatic, "a policy for the old headset is ignored");
 		strcpy_s(policy.serial, "HEADSET-B");
@@ -533,7 +533,7 @@ static void TestOwners()
 	{
 		Session s;
 		protocol::AlignmentPolicy policy{};
-		policy.method = protocol::AlignmentMethod::Cameras;
+		policy.method = alignment::Method::Cameras;
 		std::memset(policy.serial, 'X', sizeof policy.serial);
 		s.driver->SetAlignmentPolicy(policy);
 		expect(qlhs::method == alignment::Method::Automatic, "one with no NUL is refused");
@@ -573,7 +573,7 @@ static void TestFollowMode()
 	below("controller rotation error (deg)", play.worstDeg, 0.1);
 	expect(play.headsetUntouched, "the headset's own pose is never changed");
 	const protocol::DriverStatus st = s.Status();
-	expect(st.driftValid && st.refinementValid && st.alignmentOwner == protocol::AlignmentOwner::SpaceSync, "status: aligned");
+	expect(st.driftValid && st.refinementValid && st.state == alignment::State::Lighthouse, "status: aligned");
 	{
 		const vr::DriverPose_t slam = MakePose(SomePose);
 		s.driver->SetSlamSync({ SlamController, true });

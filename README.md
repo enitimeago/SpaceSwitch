@@ -49,17 +49,17 @@ is still using; the same applies while SpaceSync's driver is loaded. The buttons
 
 ## Three alignment methods
 
-Choose a method in each headset's profile. Older profiles default to **Automatic**; a Cameras profile needs no SpaceSync calibration.
+Choose a method in each headset's profile. Older profiles default to **Automatic**; a Cameras profile needs no calibration.
 
 | Method | Behaviour |
 |---|---|
-| Automatic | Uses cameras when the headset module answers; otherwise uses the saved SpaceSync profile. Camera ownership continues through Pause and a lost network link while it holds an alignment. |
-| Cameras | Uses only QuestLHSync's camera engine. Without a module it waits and leaves devices where SteamVR puts them; it never falls back to SpaceSync. |
-| SpaceSync | Uses only SpaceSync's head-tracker or no-tracker calibration. Camera pose corrections, gravity levelling and station averaging give way immediately. |
+| Automatic | Uses cameras when the headset module answers; otherwise uses the saved Lighthouse calibration. Camera ownership continues through Pause and a lost network link while it holds an alignment. |
+| Cameras | Uses only QuestLHSync's camera engine. Without a module it waits and leaves devices where SteamVR puts them; it never falls back to Lighthouse calibration. If cameras can't run at all, the overlay says why. |
+| Lighthouse calibration | Uses only SpaceSync's head-tracker or no-tracker calibration. Camera pose corrections, gravity levelling and station averaging give way immediately. |
 
 The camera transform uses QuestLHSync's own maths. SpaceSync's smoothing, drift compensation and Stay Aligned do not process it. Only the current owner's base station steadiness mechanism runs.
 
-Within the SpaceSync method, a mounted head tracker can run in either of these modes:
+Within the Lighthouse calibration method, a mounted head tracker can run in either of these modes:
 
 **Tracker drives the headset** (this is what SpaceOverride does). After calibration the driver throws away the headset's own pose and builds it from the head tracker plus the calibrated offset. Headset and trackers then live in the same lighthouse space. Great when your streamer displays the frame exactly the way SteamVR rendered it.
 
@@ -98,7 +98,7 @@ Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, e
 
 | Key | Default | Meaning in this build |
 |---|---|---|
-| `enable` | `true` | `false` prevents embedded camera initialisation, regardless of profile method: no camera shared memory, network or effects. Automatic can still use SpaceSync; Cameras waits without fallback. This does not disable the SpaceSwitch driver or unregister a standalone driver. |
+| `enable` | `true` | `false` prevents embedded camera initialisation, regardless of profile method: no camera shared memory, network or effects. Automatic can still use Lighthouse calibration; Cameras has no fallback. This does not disable the SpaceSwitch driver or unregister a standalone driver. |
 | `host` | `""` | Comma-separated headset IP addresses for networks that drop broadcasts. |
 | `headset` | `""` | Preferred headset serial when several modules answer. |
 | `anyHmd` | `false` | Accept otherwise unrecognised streamed headset names; never enables a lighthouse-tracked headset. |
@@ -108,7 +108,7 @@ Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, e
 
 ### Switching headsets
 
-Changing the same headset's method works live. Distinct SteamVR headset identities can switch saved SpaceSync profiles live, including wired/streamed and A -> B -> A; an uncalibrated profile leaves devices alone. **Every physical camera-headset change requires a SteamVR restart**, including same-family or same-streamer changes, wired -> streamed, and returning to the first headset. After an observed identity change the camera engine stays off until restart; Automatic can use the new SpaceSync profile, while Cameras waits. A physical swap hidden behind an identical SteamVR serial/model/tracking-system identity requires a restart even for SpaceSync: the driver cannot detect it. Restarting SteamVR is the supported general headset-switching procedure.
+Changing the same headset's method works live. Distinct SteamVR headset identities can switch saved calibrations live, including wired/streamed and A -> B -> A; an uncalibrated profile leaves devices alone. **Every physical camera-headset change requires a SteamVR restart**, including same-family or same-streamer changes, wired -> streamed, and returning to the first headset. After an observed identity change the camera engine stays off until restart; Automatic can use the new headset's calibration, while Cameras is unavailable. A physical swap hidden behind an identical SteamVR serial/model/tracking-system identity requires a restart even for Lighthouse calibration: the driver cannot detect it. Restarting SteamVR is the supported general headset-switching procedure.
 
 ## How it compares
 
@@ -134,7 +134,7 @@ At time of fork, SpaceSync was not benchmarked against hyblocker's fork, and nei
 
 ### SpaceOverride
 
-SpaceSwitch in SpaceSync mode keeps SpaceOverride's tracker drives headset mode untouched and adds the follow mode on top. Beyond that, this is what changed internally:
+SpaceSwitch's Lighthouse calibration keeps SpaceOverride's tracker drives headset mode untouched and adds the follow mode on top. Beyond that, this is what changed internally:
 
 * The driver only trusts `TrackingResult_Running_OK` poses from the head tracker. Before, a tracker that lost its base stations kept driving the headset with a frozen position and gyro only rotation. That broken data was also learned into the drift estimate.
 
@@ -150,15 +150,15 @@ SpaceSwitch in SpaceSync mode keeps SpaceOverride's tracker drives headset mode 
 
 * A lighthouse setup
 
-* For continuous SpaceSync alignment, one rigid tracker on the headset. Camera alignment instead needs a supported headset module; no-tracker calibration needs neither a mounted tracker nor cameras.
+* For continuous Lighthouse calibration, one rigid tracker on the headset. Camera alignment instead needs a supported headset module; no-tracker calibration needs neither a mounted tracker nor cameras.
 
 * A headset with its own positional tracking (SLAM)
 
-SpaceSync mode compatibility inherited from SpaceOverride includes PICO Connect, Virtual Desktop, ALVR, Steam Link, DisplayPort SLAM headsets (Pimax, PSVR2, Reverb G2), and VIVE Hub.
+Lighthouse calibration's compatibility inherited from SpaceOverride includes PICO Connect, Virtual Desktop, ALVR, Steam Link, DisplayPort SLAM headsets (Pimax, PSVR2, Reverb G2), and VIVE Hub.
 
 ## Calibration
 
-These steps are for SpaceSync mode with a mounted head tracker. For cameras, select Automatic or Cameras and use the Camera tab; look toward each base station to acquire alignment.
+These steps are for Lighthouse calibration with a mounted head tracker. For cameras, select Automatic or Cameras and use the Camera tab; look toward each base station to acquire alignment.
 
 1. Mount the tracker on the headset. It has to stay in place. If it shifts, you need to recalibrate.
 

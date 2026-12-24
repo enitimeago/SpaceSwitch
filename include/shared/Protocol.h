@@ -10,19 +10,16 @@
 #include <openvr_driver.h>
 #endif
 
+#include "AlignmentStatus.h"
 #include "Brand.h"
 
 #define SPACESYNC_PIPE_NAME BRAND_PIPE_NAME
 
 namespace protocol
 {
-	const uint32_t Version = 21; // 21: SpaceSwitch, DriverStatus.yieldReason
+	const uint32_t Version = 22; // 22: DriverStatus says state, reason and cameras
 
-	enum class AlignmentMethod { Automatic, Cameras, SpaceSync };
-	enum class AlignmentOwner { Nobody, SpaceSync, Camera, External };
-	// Mirrors alignment::Yield: why alignmentOwner is External.
-	enum class YieldReason { None, StandaloneQuestLHSync, UpstreamSpaceSync };
-	struct AlignmentPolicy { AlignmentMethod method; char serial[256]; };
+	struct AlignmentPolicy { alignment::Method method; char serial[256]; };
 	enum RequestType
 	{
 		RequestInvalid,
@@ -138,9 +135,9 @@ namespace protocol
 
 	struct DriverStatus
 	{
-		AlignmentOwner alignmentOwner;
-		int cameraInitReason;
-		bool cameraRestartRequired;
+		alignment::State state;
+		alignment::Reason reason;
+		alignment::CameraAvailability cameras;
 		bool driftValid;
 		bool mountShiftSuspected;
 		double tiltDeg;
@@ -176,7 +173,6 @@ namespace protocol
 		double lockOffsetM;
 		double lockOffsetDeg;
 		double lockInconsistentM;
-		YieldReason yieldReason;
 	};
 
 	struct Request
@@ -222,6 +218,6 @@ namespace protocol
 
 	// The handshake can't see a Request whose layout changed under the same Version, so catch that here. Sizes
 	// only: a change that keeps them, such as swapping two fields, needs a Version bump just the same.
-	static_assert(sizeof(Request) == 272 && sizeof(Response) == 296,
+	static_assert(sizeof(Request) == 272 && sizeof(Response) == 288,
 		"protocol layout changed: bump protocol::Version, then update these sizes");
 }

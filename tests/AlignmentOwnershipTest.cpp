@@ -26,6 +26,24 @@ int main() {
  s.holding=true; check(Decide(s)==Owner::Camera);
  s.enabled=false; check(Decide(s)==Owner::Nobody);
  s.method=Method::Lighthouse; check(Decide(s)==Owner::Lighthouse);
+ // What the overlay is told, for every decision.
+ using Cam = CameraAvailability;
+ for (auto cam : {Cam::NotStarted, Cam::Available, Cam::Disabled, Cam::StandaloneInstalled, Cam::OtherDriverLoaded,
+                  Cam::CheckFailed, Cam::RestartRequired, Cam::WiredHeadset, Cam::UnsupportedHeadset}) {
+   auto is = [&](Owner owner, Yield yield, bool pending, State state, Reason reason) {
+     const auto got = Describe(owner, yield, pending, cam);
+     check(got.state == state && got.reason == reason && got.cameras == cam);
+   };
+   is(Owner::Lighthouse, Yield::None, false, State::Lighthouse, Reason::None); // Healthy, whatever the cameras are.
+   is(Owner::Camera, Yield::None, false, State::Cameras, Reason::None);
+   is(Owner::Nobody, Yield::None, true, State::Waiting, Reason::ProfilePending);
+   if (cam == Cam::Available) is(Owner::Nobody, Yield::None, false, State::Waiting, Reason::HeadsetModule);
+   else is(Owner::Nobody, Yield::None, false, State::Unavailable, Reason::CamerasUnavailable);
+   for (bool pending : {false, true}) {
+     is(Owner::External, Yield::StandaloneQuestLHSync, pending, State::StandingBy, Reason::StandaloneQuestLHSync);
+     is(Owner::External, Yield::UpstreamSpaceSync, pending, State::StandingBy, Reason::UpstreamSpaceSync);
+   }
+ }
  // Runtime method hand-off with a held camera alignment.
  s = {}; s.holding = true;
  check(Decide(s) == Owner::Camera);

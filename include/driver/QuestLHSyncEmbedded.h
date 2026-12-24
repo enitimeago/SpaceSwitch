@@ -6,9 +6,13 @@
 #include <string>
 namespace qlhs {
 enum class InitReason { Running, Disabled, Installed, Loaded, Unreadable, Stopped };
-// What the cameras are doing, for the host to decide who owns the poses (AlignmentArbiter.h). Not available: not
-// started, or bound to another headset; the rest is false then.
-struct CameraState { bool available = false, connecting = false, hiding = false, holding = false; };
+// What the cameras are doing, for the host to decide who owns the poses (AlignmentArbiter.h). Not running: not
+// started, or bound to another headset; connecting, hiding and holding are false then. availability is only for the
+// overlay: a headset the engine doesn't handle leaves it running, with nothing to claim the poses with.
+struct CameraState {
+  bool running = false, connecting = false, hiding = false, holding = false;
+  alignment::CameraAvailability availability = alignment::CameraAvailability::NotStarted;
+};
 CameraState State();
 // Stops the camera effects now, without waiting for a pose or the engine's worker.
 void DisableEffects();
@@ -20,7 +24,6 @@ void Cleanup();
 void RunFrame();
 // Changes the pose only if cameras own it. Returns the pose's owner.
 alignment::Owner Pose(uint32_t, vr::DriverPose_t&);
-InitReason Reason();
 // Internal bridge implemented by the upstream glue's QLHS_EMBEDDED blocks.
 void EngineInit(vr::IVRDriverContext*);
 void EngineCleanup();

@@ -35,7 +35,7 @@ void HeadsetObserved(const std::string& serial, bool changed) {
  // shows a placeholder device ("Disconnected VRLink Headset") at index 0 before the real one, and that is
  // discovery, not a swap. After, it is the serial the engine bound to that counts, not the last one seen:
  // a headset that drops out and comes back under the same serial gets its cameras back.
- if (!started || Reason() != InitReason::Running) return;
+ if (!started || ExternalLoaded() || reason != InitReason::Running) return;
  std::string bound;
  bool looked = EngineBoundHeadset(bound);
  if (!looked && changed)
@@ -57,13 +57,26 @@ void HeadsetObserved(const std::string& serial, bool changed) {
  }
 }
 bool RestartRequired() { return restartRequired; }
+static alignment::CameraAvailability NotRunning(InitReason why) {
+ using enum alignment::CameraAvailability;
+ switch (why) {
+  case InitReason::Disabled: return Disabled;
+  case InitReason::Installed: return StandaloneInstalled;
+  case InitReason::Loaded: return OtherDriverLoaded;
+  case InitReason::Unreadable: return CheckFailed;
+  case InitReason::Running: // not yet started
+  case InitReason::Stopped: break;
+ }
+ return NotStarted;
+}
 CameraState State() {
- if (!started || reason != InitReason::Running || restartRequired) return {};
+ using alignment::CameraAvailability;
+ const auto why = reason.load();
+ CameraState state;
+ if (!started || why != InitReason::Running) { state.availability = NotRunning(why); return state; }
+ if (restartRequired) { state.availability = CameraAvailability::RestartRequired; return state; }
  return EngineState();
 }
-// A standalone QuestLHSync replaces the built-in cameras whenever it loads. Upstream SpaceSync only counts if it was
-// here first, so that they never started (Init).
-InitReason Reason() { return alignment::StandaloneQuestLHSyncLoaded() ? InitReason::Loaded : reason.load(); }
 void DisableEffects() { if (started) EngineEnabled(false); }
 void Init(vr::IVRDriverContext* ctx) {
   vr::EVRSettingsError error;

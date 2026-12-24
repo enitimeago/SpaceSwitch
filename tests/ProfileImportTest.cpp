@@ -285,7 +285,7 @@ static void ForkProfiles()
 		check(store.Load(ctx) == ProfileLoad::Loaded, "alignment-only entry: Loaded");
 		check(!ctx.validProfile, "alignment-only entry: not calibrated");
 		equal("alignment-only entry: serial kept", ctx.hmdSerial, "HMD-SERIAL-2");
-		check(ctx.alignmentMethod == protocol::AlignmentMethod::Automatic, "alignment-only entry: method");
+		check(ctx.alignmentMethod == alignment::Method::Automatic, "alignment-only entry: method");
 	}
 	{
 		auto ctx = Context("SOMEONE-ELSE");
@@ -357,7 +357,7 @@ static void UpstreamProfiles()
 		check(ctx.validProfile, "calibrated: calibrated");
 		MatchesEntry("calibrated", ctx, entries[0]);
 		equal("calibrated: no model (upstream doesn't save it)", ctx.hmdModel, "");
-		check(ctx.alignmentMethod == protocol::AlignmentMethod::Automatic, "calibrated: Automatic (upstream doesn't save it)");
+		check(ctx.alignmentMethod == alignment::Method::Automatic, "calibrated: Automatic (upstream doesn't save it)");
 		check(ctx.chaperone.valid, "calibrated: chaperone");
 		equal("calibrated: chaperone quads", (double)ctx.chaperone.geometry.size(), 1);
 		equal("calibrated: wall top corner y", ctx.chaperone.geometry.empty() ? NAN : ctx.chaperone.geometry[0].vCorners[2].v[1], 2.5);
@@ -543,7 +543,7 @@ static void DefaultsAndLimits()
 		e["dynPowerMode"] = picojson::value(1.0);
 		auto ctx = Context("A");
 		LoadOne(e, ctx);
-		check(ctx.alignmentMethod == static_cast<protocol::AlignmentMethod>(2), "alignmentMethod 2: kept");
+		check(ctx.alignmentMethod == static_cast<alignment::Method>(2), "alignmentMethod 2: kept");
 		equal("language 9: 0", ctx.language, 0);
 		equal("uiScale 3: 2", ctx.uiScale, 2);
 		equal("lhSmoothing -5: 0", ctx.lighthouseSmoothing, 0);
@@ -558,7 +558,7 @@ static void DefaultsAndLimits()
 		e["calibration_speed"] = picojson::value(7.0);
 		auto ctx = Context("A");
 		LoadOne(e, ctx);
-		check(ctx.alignmentMethod == protocol::AlignmentMethod::Automatic, "alignmentMethod 3: Automatic");
+		check(ctx.alignmentMethod == alignment::Method::Automatic, "alignmentMethod 3: Automatic");
 		equal("uiScale 0.5: 0.8", ctx.uiScale, 0.8f);
 		equal("dynPowerMode 2: 0", ctx.dynamicPowerMode, 0);
 		// Known, not fixed: unlike the others, the speed isn't checked. SequencePasses() then returns 1.

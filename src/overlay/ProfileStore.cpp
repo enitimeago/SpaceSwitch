@@ -117,10 +117,10 @@ static void ParseHeadset(CalibrationContext &ctx, picojson::object obj)
 	ctx.validProfile = false;
 	ctx.targetTrackingSystem = obj["target_tracking_system"].get<std::string>();
 
-	ctx.alignmentMethod = protocol::AlignmentMethod::Automatic;
+	ctx.alignmentMethod = alignment::Method::Automatic;
  if (obj["alignmentMethod"].is<double>()) {
   int m = (int)obj["alignmentMethod"].get<double>();
-  if (m >= 0 && m <= 2) ctx.alignmentMethod = static_cast<protocol::AlignmentMethod>(m);
+  if (m >= 0 && m <= 2) ctx.alignmentMethod = static_cast<alignment::Method>(m);
  }
  ctx.hmdSerial = EntryString(obj, "hmd_serial");
 	ctx.hmdModel = EntryString(obj, "hmd_model");

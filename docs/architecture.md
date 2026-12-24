@@ -20,16 +20,17 @@ still differs:
 
 Update this list as the restructure lands.
 
-- The protocol and the overlay still name Lighthouse calibration `SpaceSync`, as in
-  `protocol::AlignmentOwner::SpaceSync`. The driver casts between those and its own names.
-- Status is still pieced together from `alignmentOwner`, `yieldReason` and `cameraInitReason`, and the
-  UI still shows cameras as a tab beside Calibration.
+- The UI still shows cameras as a tab beside Calibration.
 
 ## Invariants
 
 - **One pose owner at a time:** `alignment::Decide` selects at most one owner per pose. Only the
   active owner's transform, smoothing, gravity levelling or drift correction may affect output
   poses.
+- **One decision, one status:** `alignment::Current` reads its inputs once and returns the owner together
+  with the state and reason the overlay shows (`AlignmentStatus.h`), so the two can't disagree. The overlay
+  doesn't work out who aligns; it words what it is told in one place (`AlignmentText.h`). Whether the cameras
+  can run is reported separately, as it matters even while Lighthouse calibration is working.
 - **Two engines, no shared interface:** The host calls the two engines directly, and their pose
   interfaces differ on purpose. Cameras process every eligible raw pose, whoever owns it, and write
   their result in the same pass, under their own lock and the DLL-load fence. Lighthouse calibration

@@ -160,7 +160,7 @@ struct Driver
 	}
 };
 
-static protocol::Request Policy(protocol::AlignmentMethod method, const char* serial = "HEADSET-A")
+static protocol::Request Policy(alignment::Method method, const char* serial = "HEADSET-A")
 {
 	protocol::Request r(protocol::RequestAlignmentPolicy);
 	std::memset(&r.alignmentPolicy, 0, sizeof r.alignmentPolicy);
@@ -180,10 +180,10 @@ static void TestWholeRequests(Client& c)
 	Client::Reply r = c.Send(protocol::RequestHandshake);
 	expect(r.Is(protocol::ResponseHandshake) && r.response.protocol.version == protocol::Version, "handshake: the driver's protocol version");
 	r = c.Send(protocol::RequestGetStatus);
-	expect(r.Is(protocol::ResponseStatus) && r.response.status.alignmentOwner == protocol::AlignmentOwner::SpaceSync, "status, from the provider");
-	r = c.Send(Policy(protocol::AlignmentMethod::Cameras));
+	expect(r.Is(protocol::ResponseStatus) && r.response.status.state == alignment::State::Lighthouse, "status, from the provider");
+	r = c.Send(Policy(alignment::Method::Cameras));
 	expect(r.Is(protocol::ResponseSuccess) && qlhs::method == alignment::Method::Cameras, "alignment policy: reaches the provider");
-	r = c.Send(Policy(protocol::AlignmentMethod::SpaceSync, "HEADSET-B"));
+	r = c.Send(Policy(alignment::Method::Lighthouse, "HEADSET-B"));
 	expect(r.Is(protocol::ResponseSuccess) && qlhs::method == alignment::Method::Cameras, "one the provider ignores (another headset's policy) still succeeds");
 }
 
@@ -278,15 +278,15 @@ static void TestPartialRequests(Client& c)
 	section("partial and longer requests are rejected");
 	// The request buffer still holds the previous whole request: a policy for cameras. Were a short request
 	// handled, it would apply that again.
-	expect(c.Send(Policy(protocol::AlignmentMethod::Cameras)).Is(protocol::ResponseSuccess), "a whole policy first");
+	expect(c.Send(Policy(alignment::Method::Cameras)).Is(protocol::ResponseSuccess), "a whole policy first");
 	qlhs::method = alignment::Method::Automatic;
-	Client::Reply r = c.Send(Policy(protocol::AlignmentMethod::Cameras), JustType);
+	Client::Reply r = c.Send(Policy(alignment::Method::Cameras), JustType);
 	expect(r.Is(protocol::ResponseInvalid), "just a command's type: ResponseInvalid");
 	expect(qlhs::method == alignment::Method::Automatic, "and the bytes left from the previous request are not applied");
-	r = c.Send(Policy(protocol::AlignmentMethod::Cameras), Whole - 1);
+	r = c.Send(Policy(alignment::Method::Cameras), Whole - 1);
 	expect(r.Is(protocol::ResponseInvalid) && qlhs::method == alignment::Method::Automatic, "one byte short: rejected too");
 	expect(c.Send(protocol::Request(protocol::RequestHandshake), JustType - 1).Is(protocol::ResponseInvalid), "less than a type: rejected");
-	r = c.Send(Policy(protocol::AlignmentMethod::Cameras), Whole + 1);
+	r = c.Send(Policy(alignment::Method::Cameras), Whole + 1);
 	expect(r.Is(protocol::ResponseInvalid) && qlhs::method == alignment::Method::Automatic, "one byte too long: rejected, not applied with our layout");
 	expect(c.Send(protocol::RequestGetStatus).Is(protocol::ResponseStatus), "once: the next answer is the next request's");
 

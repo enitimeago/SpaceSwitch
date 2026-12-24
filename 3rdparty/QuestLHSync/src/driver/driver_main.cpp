@@ -540,6 +540,13 @@ class Provider : public vr::IServerTrackedDeviceProvider {
 #ifdef QLHS_EMBEDDED
   bool EmbeddedConnecting() { return !wired_ && link_ && (link_->state() == HeadsetLink::kConnecting || link_->state() == HeadsetLink::kConnected); }
   bool EmbeddedSteady() const { return steady_; }
+  // Before the headset is classified it may still turn out to be one for the cameras.
+  alignment::CameraAvailability EmbeddedAvailability() {
+    if (wired_) return alignment::CameraAvailability::WiredHeadset;
+    if (g_hmd.load() >= 0) return alignment::CameraAvailability::Available;
+    std::lock_guard<std::mutex> g(hmd_m_);
+    return hmd_model_.empty() ? alignment::CameraAvailability::Available : alignment::CameraAvailability::UnsupportedHeadset;
+  }
 #endif
  private:
   HANDLE map_ = nullptr;
@@ -885,7 +892,7 @@ CameraState EngineState() {
   Xf x{};
   bool holding = ReadXf(x);
   // Worker supplies connection state separately below; transform and hiding survive Pause/link loss.
-  return {true, g_provider.EmbeddedConnecting(), g_hide.load(), holding && !g_off.load()};
+  return {true, g_provider.EmbeddedConnecting(), g_hide.load(), holding && !g_off.load(), g_provider.EmbeddedAvailability()};
 }
 std::recursive_mutex &EngineMutex() { return g_embedded_m; }
 bool EngineApply(uint32_t id, vr::DriverPose_t &p) { return Apply(id, p); }

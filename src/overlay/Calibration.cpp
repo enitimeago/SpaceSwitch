@@ -294,7 +294,7 @@ void SendUniverseLock()
 	protocol::Request req(protocol::RequestSetUniverseLock);
 	// Base stations are left to whatever aligns a headset SpaceSync doesn't,
 	// and to OpenHouse, which pins base station poses itself.
-	req.setUniverseLock.enabled = CalCtx.lockBaseStations && !CalCtx.otherHeadset && !CalCtx.externalAligner && !CalCtx.openHouse;
+	req.setUniverseLock.enabled = CalCtx.lockBaseStations && !CalCtx.otherHeadset && !CalCtx.LighthouseIdle() && !CalCtx.openHouse;
 	req.setUniverseLock.calibrating = CalCtx.state != CalibrationState::None;
 	req.setUniverseLock.command = CalCtx.lockCommitPending && CalCtx.state == CalibrationState::None ? 1u : 0u;
 
@@ -750,7 +750,7 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
   [&] { ctx.state = CalibrationState::None; },
   [&](const std::string& serial) { SwitchHeadset(ctx, serial); });
 
-	bool wasExternal = ctx.externalAligner;
+	const auto before = ctx.driverStatus;
 	if (profileReady) {
  protocol::Request policy(protocol::RequestAlignmentPolicy);
  policy.alignmentPolicy = {};
@@ -758,23 +758,22 @@ void ScanAndApplyProfile(CalibrationContext &ctx)
  strncpy_s(policy.alignmentPolicy.serial, connected.c_str(), _TRUNCATE);
  Driver.SendBlocking(policy);
  }
- // Status (especially External) remains visible even without a readable HMD serial.
+ // Status (especially StandingBy) remains visible even without a readable HMD serial.
  auto ownerStatus = Driver.SendBlocking(protocol::Request(protocol::RequestGetStatus));
  if (ownerStatus.type == protocol::ResponseStatus) ctx.driverStatus = ownerStatus.status;
- auto owner = ctx.driverStatus.alignmentOwner;
- ctx.externalCameraActive = owner == protocol::AlignmentOwner::External && QuestLHSyncClaimsHeadset(ctx.timeLastTick);
- ctx.externalAligner = owner != protocol::AlignmentOwner::SpaceSync;
-	if (ctx.externalAligner != wasExternal)
-		std::cerr << (ctx.externalAligner
-			? (ctx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync
-				? "SpaceSync's driver is loaded: SpaceSwitch stands by"
-				: ctx.driverStatus.yieldReason == protocol::YieldReason::StandaloneQuestLHSync
-				? "QuestLHSync's or LHSync's driver is loaded: SpaceSwitch stands by" : "QuestLHSync is aligning this headset: SpaceSwitch stands by")
-			: "QuestLHSync let go of this headset") << std::endl;
+ const auto &now = ctx.driverStatus;
+ ctx.externalCameraActive = now.state == alignment::State::StandingBy && QuestLHSyncClaimsHeadset(ctx.timeLastTick);
+	if (now.state != before.state || now.reason != before.reason || now.cameras != before.cameras)
+	{
+		const char *problem = alignment::CameraProblem(now.cameras);
+		std::cerr << "Alignment: " << (now.state == alignment::State::Lighthouse ? "Lighthouse calibration"
+			: alignment::StatusText(now.state, now.reason, now.cameras).headline)
+			<< (problem ? std::string(" (cameras: ") + problem + ")" : std::string()) << std::endl;
+	}
 
 	bool ownProfile = ctx.validProfile && !connected.empty() && ctx.hmdSerial == connected;
 	ctx.otherHeadset = !ctx.validProfile && !connected.empty() && HasProfileOfOtherHeadset(connected);
-	ctx.enabled = ownProfile && !ctx.externalAligner;
+	ctx.enabled = ownProfile && now.state == alignment::State::Lighthouse;
 
 	if (ctx.enabled)
 	{
@@ -1069,16 +1068,16 @@ void StartCalibration()
 {
 	if (!vr::VRSystem())
 		return;
-	if (CalCtx.driverStatus.yieldReason == protocol::YieldReason::UpstreamSpaceSync)
+	if (CalCtx.driverStatus.reason == alignment::Reason::UpstreamSpaceSync)
 	{
 		CalCtx.Log("SpaceSync is also installed and its driver is running. Uninstall SpaceSync and restart SteamVR to calibrate with SpaceSwitch.\n");
 		return;
 	}
-	if (CalCtx.externalAligner)
+	if (CalCtx.LighthouseIdle())
 	{
-		CalCtx.Log(CalCtx.driverStatus.yieldReason == protocol::YieldReason::StandaloneQuestLHSync
+		CalCtx.Log(CalCtx.driverStatus.reason == alignment::Reason::StandaloneQuestLHSync
 			? "QuestLHSync's or LHSync's driver is loaded, so SpaceSwitch is standing by. Disable its SteamVR add-on to calibrate with SpaceSwitch.\n"
-			: "QuestLHSync is aligning this headset. Disable its SteamVR add-on to calibrate with SpaceSwitch.\n");
+			: "Select Lighthouse calibration as this headset's alignment method to calibrate it.\n");
 		return;
 	}
 

@@ -125,8 +125,12 @@ namespace alignment
 {
 	void SetMethod(Method m) { qlhs::method = m; }
 	void SetProfilePending(bool p) { qlhs::profilePending = p; }
-	Owner CurrentOwner() { return GateProfile(qlhs::owner, qlhs::profilePending); }
-	Yield CurrentYield() { return qlhs::owner == Owner::External ? Yield::StandaloneQuestLHSync : Yield::None; }
+	Decision Current()
+	{
+		const Owner owner = GateProfile(qlhs::owner, qlhs::profilePending);
+		return { owner, Describe(owner, owner == Owner::External ? Yield::StandaloneQuestLHSync : Yield::None, qlhs::profilePending, CameraAvailability::Available) };
+	}
+	Owner CurrentOwner() { return Current().owner; }
 }
 namespace qlhs
 {
@@ -134,8 +138,6 @@ namespace qlhs
 	void Cleanup() { }
 	void RunFrame() { }
 	void HeadsetObserved(const std::string&, bool) { }
-	bool RestartRequired() { return false; }
-	InitReason Reason() { return InitReason::Running; }
 	// When cameras own the poses, moves everything up 10 m, which nothing else here does.
 	alignment::Owner Pose(uint32_t, vr::DriverPose_t& pose)
 	{
