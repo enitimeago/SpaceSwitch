@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 #include "QuestLHSyncEmbedded.h"
+#include "StandaloneCameraDrivers.h"
 #include "json.h"
 #include <filesystem>
 #include <fstream>
@@ -23,12 +24,16 @@ inline bool InstalledAt(const std::filesystem::path& root) {
   JVal manifest;
   if (!ReadJson(file, manifest)) throw std::runtime_error("manifest unreadable");
   auto name = manifest.get("name");
-  std::error_code ec;
-  if (!name || name->t != JVal::Str || name->s != "questlhsync") return false;
-  auto dll = root / "bin/win64/driver_questlhsync.dll";
-  bool exists = std::filesystem::exists(dll, ec);
-  if (ec) throw std::runtime_error("DLL access failed");
-  return exists && std::filesystem::is_regular_file(dll);
+  if (!name || name->t != JVal::Str) return false;
+  for (const auto& driver : StandaloneCameraDrivers) {
+    if (name->s != driver.name) continue;
+    std::error_code ec;
+    auto dll = root / "bin/win64" / driver.dll;
+    bool exists = std::filesystem::exists(dll, ec);
+    if (ec) throw std::runtime_error("DLL access failed");
+    return exists && std::filesystem::is_regular_file(dll);
+  }
+  return false;
 }
 // Failure to inspect registration is conservative too: no shared-state initialisation.
 inline InitReason InspectRegistration(const std::filesystem::path& path) {

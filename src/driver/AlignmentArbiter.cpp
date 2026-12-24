@@ -41,10 +41,10 @@ Yield CurrentYield() {
     return Yield::UpstreamSpaceSync;
   }
   // The stopped fence is the latch here.
-  if (externalFence.Stopped() || GetModuleHandleW(L"driver_questlhsync.dll")) {
+  if (externalFence.Stopped() || qlhs::StandaloneCameraDllPresent()) {
     externalFence.Stop([] { qlhs::EngineStopEffects(); });
     if (!standaloneLoaded.exchange(true))
-      LOG("QuestLHSync embedded: standalone DLL loaded; internal alignment and status publication stopped");
+      LOG("QuestLHSync embedded: standalone QuestLHSync or LHSync DLL loaded; internal alignment and status publication stopped");
     return Yield::StandaloneQuestLHSync;
   }
   return Yield::None;

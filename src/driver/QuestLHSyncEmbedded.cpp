@@ -74,10 +74,10 @@ void Init(vr::IVRDriverContext* ctx) {
   else reason = InspectDisk();
   switch (reason.load()) {
     case InitReason::Disabled: LOG("QuestLHSync embedded: not initialised: driver_questlhsync.enable=false"); return;
-    case InitReason::Installed: LOG("QuestLHSync embedded: not initialised: standalone installed; unregister it to use built-in cameras"); return;
+    case InitReason::Installed: LOG("QuestLHSync embedded: not initialised: standalone QuestLHSync or LHSync installed; unregister it to use built-in cameras"); return;
     case InitReason::Loaded:
       LOG("QuestLHSync embedded: not initialised: %s", CurrentYield() == alignment::Yield::UpstreamSpaceSync
-        ? "upstream SpaceSync's driver is loaded" : "standalone DLL loaded");
+        ? "upstream SpaceSync's driver is loaded" : "standalone QuestLHSync or LHSync DLL loaded");
       return;
     case InitReason::Unreadable: LOG("QuestLHSync embedded: not initialised: driver registration could not be inspected"); return;
     default: break;

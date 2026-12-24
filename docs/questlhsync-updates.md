@@ -1,7 +1,10 @@
 # Updating the embedded QuestLHSync engine
 
 Current upstream: `https://github.com/CreoleVR/QuestLHSync`, release 1.28,
-commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`. Start from a clean tree
+commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`. This is its last release: the
+repository was archived on 2026-12-23 in favour of `https://github.com/LHSync/LHSync`,
+a rewrite with an unrelated Git history and a different engine API. The steps below
+cannot move the engine to LHSync; that would be a new port. Start from a clean tree
 on a maintenance branch; do not run upstream's installer or build script
 against a live SteamVR installation.
 

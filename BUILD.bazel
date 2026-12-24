@@ -343,11 +343,13 @@ cc_test(
     ],
     args = [
         "$(rootpath :driver_questlhsync.dll)",
+        "$(rootpath :driver_lhsync.dll)",
         "$(rootpath :driver_spacesync.dll)",
     ],
     copts = CXX20,
     data = [
         ":driver_questlhsync.dll",
+        ":driver_lhsync.dll",
         ":driver_spacesync.dll",
     ],
     linkopts = [
@@ -487,7 +489,7 @@ cc_test(
 )
 
 # Fixture DLLs for qlhs_dll_watch_test and qlhs_adapter_test: the same source, named like QuestLHSync's
-# standalone driver and like upstream SpaceSync's driver.
+# and LHSync's standalone drivers and like upstream SpaceSync's driver.
 [
     cc_binary(
         name = dll,
@@ -498,6 +500,7 @@ cc_test(
     )
     for dll in [
         "driver_questlhsync.dll",
+        "driver_lhsync.dll",
         "driver_spacesync.dll",
     ]
 ]
@@ -508,10 +511,12 @@ cc_test(
     srcs = ["tests/StandaloneDllWatchTest.cpp"],
     args = [
         "$(rootpath :driver_questlhsync.dll)",
+        "$(rootpath :driver_lhsync.dll)",
         "$(rootpath :driver_spacesync.dll)",
     ],
     data = [
         ":driver_questlhsync.dll",
+        ":driver_lhsync.dll",
         ":driver_spacesync.dll",
     ],
     deps = [":driver_headers"],

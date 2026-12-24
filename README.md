@@ -72,9 +72,13 @@ Without a head tracker, use the no-tracker calibration offered by SpaceSync; it 
 ## Camera setup and migration
 
 The embedded PC engine matches **QuestLHSync 1.28**, commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`.
+QuestLHSync is archived; its successor is [LHSync](https://github.com/LHSync/LHSync). SpaceSwitch still uses the 1.28 engine, and LHSync's 2.x headset parts have not been tested with it.
+
 Get the matching **headset module** from [QuestLHSync's releases](https://github.com/CreoleVR/QuestLHSync/releases): the Magisk module for a rooted supported Quest, or the Steam Frame package/service. Galaxy XR uses [stearnsbq's headset module](https://github.com/stearnsbq/questlhsync-galaxy-xr), as linked by QuestLHSync. Follow the module's headset installation instructions. The module runs on the headset and remains necessary; this installer supplies only the merged Windows side. Use the same local network and switch on a lighthouse tracker or controller so SteamVR exposes base stations.
 
 Close SteamVR and run the SpaceSwitch installer. Accept its offer to unregister the standalone PC driver at `%LOCALAPPDATA%\QuestLHSync\questlhsync`. Declining keeps that driver registered: a registered valid standalone prevents the built-in camera engine from starting even if SteamVR does not load it; a loaded standalone owns alignment and both internal engines leave poses alone. The UI warns about this on every tab. Do not install the separate Windows QuestLHSync driver/dashboard alongside this build.
+
+The same goes for **LHSync** on the PC: while its driver is registered the built-in cameras do not start, and once it loads SpaceSwitch leaves all poses alone. The SpaceSwitch installer does not unregister it. To use the built-in cameras, close SteamVR and uninstall LHSync from Windows Settings.
 
 For a custom standalone driver location, close SteamVR and run the following with your actual SteamVR and driver paths:
 

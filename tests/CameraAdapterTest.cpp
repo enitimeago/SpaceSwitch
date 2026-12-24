@@ -131,6 +131,7 @@ extern "C" __declspec(dllexport) BOOL TestNotificationHasRun() { return beforeOu
 struct OtherDriver { const char* name; std::string dll; protocol::YieldReason yield; qlhs::InitReason reason; };
 static OtherDriver otherDrivers[] = {
 	{ "standalone QuestLHSync", "", protocol::YieldReason::StandaloneQuestLHSync, qlhs::InitReason::Loaded },
+	{ "standalone LHSync", "", protocol::YieldReason::StandaloneQuestLHSync, qlhs::InitReason::Loaded },
 	// Cameras aren't the reason for yielding here, so their own state stays as it was.
 	{ "upstream SpaceSync", "", protocol::YieldReason::UpstreamSpaceSync, qlhs::InitReason::Running },
 };
@@ -388,7 +389,7 @@ static void TestBothOtherDrivers()
 	// The two answer different questions: the yield reason names the driver to blame, upstream SpaceSync if both are
 	// there, while the camera state remembers whether a standalone QuestLHSync has replaced the built-in cameras.
 	const auto& standalone = otherDrivers[0];
-	const auto& upstream = otherDrivers[1];
+	const auto& upstream = otherDrivers[2];
 	section("both other drivers load: standalone QuestLHSync, then upstream SpaceSync");
 	{
 		Session s;
@@ -580,8 +581,8 @@ static void TestLocks()
 int main(int argc, char** argv)
 {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
-	if (argc != 3) { std::printf("usage: %s <standalone QuestLHSync DLL> <upstream SpaceSync DLL>\n", argv[0]); return 1; }
-	for (int i = 0; i < 2; ++i) otherDrivers[i].dll = argv[i + 1];
+	if (argc != 4) { std::printf("usage: %s <standalone QuestLHSync DLL> <standalone LHSync DLL> <upstream SpaceSync DLL>\n", argv[0]); return 1; }
+	for (int i = 0; i < 3; ++i) otherDrivers[i].dll = argv[i + 1];
 
 	const char* tmp = std::getenv("TEST_TMPDIR");
 	fakeAppData = (tmp ? std::filesystem::path(tmp) : std::filesystem::temp_directory_path()) / "camera_adapter_test";

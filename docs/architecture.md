@@ -47,7 +47,7 @@ Update this list as the restructure lands.
   (`Lighthouse.cpp`) is shared across modes. Base-station pose steadiness stays per-engine
   (`UniverseLock` for Lighthouse, `Relations` for QuestLHSync), gated by the active owner, and never
   moves into the shared host where the two would conflict.
-- **Coexistence with standalone upstreams:** Users may have standalone SpaceSync or QuestLHSync
-  installed. SpaceSwitch imports upstream profiles and lock files read-only, stands down at runtime
+- **Coexistence with standalone upstreams:** Users may have standalone SpaceSync, QuestLHSync or its
+  successor LHSync installed (`StandaloneCameraDrivers.h` lists the last two). SpaceSwitch imports upstream profiles and lock files read-only, stands down at runtime
   when an upstream driver is active (`Brand.h` `UPSTREAM_*`), and enforces zero shared identifiers
   via `tests/brand_check.py`.
