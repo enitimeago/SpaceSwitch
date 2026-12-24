@@ -16,6 +16,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace universe
 {
@@ -90,9 +91,22 @@ namespace universe
             std::lock_guard<std::mutex> lock(mutex);
             if (ownerEnabled == on) return;
             ownerEnabled = on;
-            for (auto& d : devs) d = Dev{};
+            // Base stations are kept: they report only when their pose changes, which can be minutes apart.
+            for (auto& d : devs) if (d.kind != Base) d = Dev{};
             universeFix = Frame{};
         }
+
+		// Takes note of a base station's pose, whoever owns the poses. Never changes it.
+		void observe(uint32_t id, const vr::DriverPose_t& pose, double now, uint32_t hmdID)
+		{
+			if (id >= vr::k_unMaxTrackedDeviceCount)
+				return;
+			std::lock_guard<std::mutex> lock(mutex);
+			Dev& d = devs[id];
+			classifyIfNeeded(id, d, now, hmdID);
+			if (d.kind == Base)
+				recordBase(d, pose);
+		}
 
 		void configure(bool on, bool calibrating, uint32_t command)
 		{
@@ -106,6 +120,14 @@ namespace universe
 			paused = calibrating;
 			if (command == 1)
 				commit();
+		}
+
+		// Saves references found since the last save. They are found on the pose thread, which mustn't write files.
+		void flush()
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if (dirty)
+				save();
 		}
 
 		LockStatus status()
@@ -133,8 +155,7 @@ namespace universe
 				return;
 			std::lock_guard<std::mutex> lock(mutex);
 			Dev& d = devs[id];
-			if (d.kind == Unknown || (d.kind != Ignored && d.serial.empty() && now - d.classifiedAt > 2.0))
-				classify(id, d, now, hmdID);
+			classifyIfNeeded(id, d, now, hmdID);
 			if (d.kind == Base)
 			{
 				recordBase(d, pose);
@@ -213,6 +234,12 @@ namespace universe
 							it = refs.find(d.base);
 						}
 						out = it->second;
+						universeFix = FrameMul(out, FrameInv(raw));
+					}
+					// Its station hasn't reported, but the calibration saw it. A move of another station says nothing about this one.
+					else if (const Frame* ref = unidentifiedRef(raw))
+					{
+						out = *ref;
 						universeFix = FrameMul(out, FrameInv(raw));
 					}
 					else if (sameBaseMove && d.lastActive)
@@ -306,6 +333,8 @@ namespace universe
 		std::mutex mutex;
 		Dev devs[vr::k_unMaxTrackedDeviceCount];
 		std::map<std::string, Frame> refs;
+		// What devices reported at the last calibration, relative to a station that hadn't reported its own pose yet.
+		std::vector<Frame> unidentifiedRefs;
 		Frame universeFix;
 		bool ownerEnabled = true;
 		bool enabled = false;
@@ -324,6 +353,12 @@ namespace universe
 		{
 			if (log)
 				log(s);
+		}
+
+		void classifyIfNeeded(uint32_t id, Dev& d, double now, uint32_t hmdID)
+		{
+			if (d.kind == Unknown || (d.kind != Ignored && d.serial.empty() && now - d.classifiedAt > 2.0))
+				classify(id, d, now, hmdID);
 		}
 
 		void classify(uint32_t id, Dev& d, double now, uint32_t hmdID)
@@ -360,6 +395,27 @@ namespace universe
 			d.reports.push_back(f);
 			if (d.reports.size() > 16)
 				d.reports.pop_front();
+			identifyRefs();
+		}
+
+		// Finishes a calibration's reference once the stations it was missing have reported.
+		void identifyRefs()
+		{
+			for (auto it = unidentifiedRefs.begin(); it != unidentifiedRefs.end();)
+			{
+				const std::string base = identify(*it);
+				if (base.empty())
+				{
+					++it;
+					continue;
+				}
+				if (refs.emplace(base, *it).second)
+				{
+					dirty = true;
+					say("Lock Base Stations: base " + base + " reported, locked where the calibration saw it");
+				}
+				it = unidentifiedRefs.erase(it);
+			}
 		}
 
 		std::string identify(const Frame& raw)
@@ -383,6 +439,22 @@ namespace universe
 			return best;
 		}
 
+		const Frame* unidentifiedRef(const Frame& raw) const
+		{
+			const Frame* best = nullptr;
+			double bestD = identifyTolerance;
+			for (const Frame& r : unidentifiedRefs)
+			{
+				double dd = FrameDistance(r, raw);
+				if (dd < bestD)
+				{
+					bestD = dd;
+					best = &r;
+				}
+			}
+			return best;
+		}
+
 		void startFade(Dev& d, double now)
 		{
 			if (!d.lastActive || !d.lastValid || now - d.lastT > 0.5)
@@ -393,12 +465,19 @@ namespace universe
 
 		void commit()
 		{
+			// The old reference goes even if no station is known: it would pull the new calibration off.
 			refs.clear();
+			unidentifiedRefs.clear();
 			for (Dev& d : devs)
 			{
-				if (d.kind != Device || !d.primed || d.base.empty())
+				if (d.kind != Device || !d.primed)
 					continue;
-				refs[d.base] = d.lastRaw;
+				// Its station may have reported since the device last did.
+				const std::string base = d.base.empty() ? identify(d.lastRaw) : d.base;
+				if (base.empty())
+					unidentifiedRefs.push_back(d.lastRaw);
+				else
+					refs[base] = d.lastRaw;
 			}
 			for (Dev& d : devs)
 				if (d.kind == Device && d.primed)

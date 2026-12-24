@@ -27,6 +27,8 @@ class LighthouseEngine
 {
 public:
 	void Init();
+	// Saves what isn't saved yet, before the driver unloads.
+	void Cleanup();
 	void SetDeviceTransform(const protocol::SetDeviceTransform &newTransform);
 	void SetHmdTracker(const protocol::SetHmdTracker &cmd);
 	void SetSlamSync(const protocol::SetSlamSync &cmd);
@@ -37,6 +39,9 @@ public:
 	// The host calls this when the poses change hands, or the headset changes, which can leave the owner the same.
 	// Either way the alignment is dropped until the overlay sends it again. owns: whether this engine has them now.
 	void OwnershipChanged(bool owns, bool changedHeadset);
+	// Every pose as the device's driver reported it, before HandleDevicePoseUpdated and also while another engine
+	// or nobody owns the poses. Only remembers where base stations are.
+	void ObserveDevicePose(uint32_t openVRID, const vr::DriverPose_t &pose);
 	void HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t &pose);
 
 private:

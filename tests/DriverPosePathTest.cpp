@@ -379,6 +379,41 @@ static void TestOwners()
 		below("which then applies (mm)", DistanceMm(s.World(Controller, in), SomeCalibration * SomePose), 1e-6);
 	}
 
+	section("a calibration sent before the first pose after a hand-over");
+	for (Owner before : { Owner::Camera, Owner::Nobody })
+	{
+		Session s;
+		s.Filters(0);
+		qlhs::owner = before;
+		s.World(Controller, in);
+		qlhs::owner = Owner::Lighthouse;
+		s.Calibrate(Controller, SomeCalibration);
+		below("applies from that pose on (mm)", DistanceMm(s.World(Controller, in), SomeCalibration * SomePose), 1e-6);
+	}
+	{
+		Session s;
+		s.Filters(0);
+		s.Calibrate(Controller, SomeCalibration);
+		s.Calibrate(HipTracker, SomeCalibration);
+		s.World(Controller, in);
+		qlhs::owner = Owner::Camera;
+		s.World(Controller, in);
+		qlhs::owner = Owner::Lighthouse;
+		s.Calibrate(Controller, SomeCalibration);
+		expect(s.Untouched(HipTracker, in), "but one from before the hand-over is still dropped");
+	}
+	{
+		Session s;
+		Room room;
+		qlhs::owner = Owner::Camera;
+		s.World(Controller, in);
+		qlhs::owner = Owner::Lighthouse;
+		StartAlignment(s, room, true);
+		Play play{ s, room };
+		play.Run(3);
+		expect(s.Status().driftValid, "follow mode sent then starts too");
+	}
+
 	section("one owner per pose: nobody, or another driver");
 	for (Owner owner : { Owner::Nobody, Owner::External })
 	{
@@ -444,8 +479,10 @@ static void TestOwners()
 		StartAlignment(s, room, true);
 		Play play{ s, room };
 		play.Run(3);
-		expect(s.Status().driftValid, "aligned before");
+		expect(s.Status().driftValid && s.Status().refinementValid, "aligned before");
 		qlhs::owner = Owner::Camera;
+		const protocol::DriverStatus st = s.Status();
+		expect(!st.driftValid && !st.refinementValid, "status: no alignment left, even before the next pose");
 		play.Frame();
 		qlhs::owner = Owner::Lighthouse;
 		play.Frame();
@@ -484,6 +521,12 @@ static void TestOwners()
 		strcpy_s(policy.serial, "HEADSET-C");
 		s.driver->SetAlignmentPolicy(policy);
 		expect(s.Untouched(Controller, in), "dropped too if the new policy arrives before the first pose");
+
+		s.steamvr.serial = "HEADSET-D";
+		strcpy_s(policy.serial, "HEADSET-D");
+		s.driver->SetAlignmentPolicy(policy);
+		s.Calibrate(Controller, SomeCalibration);
+		below("but not the new headset's calibration, sent before that pose as well (mm)", DistanceMm(s.World(Controller, in), SomeCalibration * SomePose), 1e-6);
 	}
 
 	section("a policy's serial ends at its first NUL");
@@ -826,6 +869,137 @@ static void TestBaseStationLock()
 		expect(s.Status().lockBases == 2, "status: both stations loaded");
 	}
 
+	// Real stations report only when their pose changes, which can be minutes apart. So these report once, unlike in Frame.
+	auto reportStations = [](Session& s, const Stations& room) {
+		s.World(Station1, MakePose(room.believed[0]));
+		s.World(Station2, MakePose(room.believed[1]));
+	};
+	auto devicesOnly = [](Session& s, const Stations& room) {
+		fakeTicks += 11111;
+		s.World(HipTracker, room.Reported(SomePose, 1));
+		return s.World(Controller, room.Reported(SomePose, 0));
+	};
+	auto calibrate = [](Session& s) {
+		s.Calibrate(Controller, SomeCalibration);
+		s.Calibrate(HipTracker, SomeCalibration);
+	};
+
+	section("Lock Base Stations: stations that stay silent after a hand-over");
+	for (alignment::Owner other : { alignment::Owner::Camera, alignment::Owner::Nobody })
+	{
+		Session s;
+		Stations room(s);
+		s.driver->SetUniverseLock(on);
+		reportStations(s, room);
+		devicesOnly(s, room);
+		s.driver->SetUniverseLock(calibrated);
+		devicesOnly(s, room);
+		qlhs::owner = other;
+		devicesOnly(s, room);
+		// SteamVR moves a station while the lock isn't in charge. This is the only time it says so.
+		room.believed[0] = moved * room.believed[0];
+		s.World(Station1, MakePose(room.believed[0]));
+		qlhs::owner = alignment::Owner::Lighthouse;
+		calibrate(s);
+		SamePlace("still held, though a station moved meanwhile (mm)", devicesOnly(s, room), held);
+		s.driver->SetUniverseLock(calibrated);
+		expect(s.Status().lockBases == 2, "a calibration then locks both stations");
+	}
+	{
+		Session s;
+		Stations room(s);
+		s.driver->SetUniverseLock(on);
+		reportStations(s, room);
+		devicesOnly(s, room);
+		s.steamvr.serial = "HEADSET-B";
+		devicesOnly(s, room);
+		protocol::AlignmentPolicy policy{};
+		strcpy_s(policy.serial, "HEADSET-B");
+		s.driver->SetAlignmentPolicy(policy);
+		calibrate(s);
+		devicesOnly(s, room);
+		s.driver->SetUniverseLock(calibrated);
+		expect(s.Status().lockBases == 2, "nor does a different headset make it forget them");
+	}
+
+	section("Lock Base Stations: a calibration before the stations have reported");
+	{
+		Session s;
+		Stations room(s);
+		s.driver->SetUniverseLock(on);
+		devicesOnly(s, room);
+		s.driver->SetUniverseLock(calibrated);
+		SamePlace("moves nothing (mm)", devicesOnly(s, room), held);
+		expect(s.Status().lockState == 1, "status: nothing locked yet");
+		reportStations(s, room);
+		SamePlace("nor do the stations reporting (mm)", devicesOnly(s, room), held);
+		expect(s.Status().lockState == 2 && s.Status().lockBases == 2, "status: both locked once they have");
+		room.believed[0] = moved * room.believed[0];
+		reportStations(s, room);
+		SamePlace("then holds (mm)", devicesOnly(s, room), held);
+	}
+	{
+		Session s(Session::KeepFiles);
+		s.driver->SetUniverseLock(on);
+		expect(s.Status().lockBases == 2, "and is saved");
+	}
+	{
+		// An old reference would pull the new calibration off by however far the station has moved since.
+		Session s(Session::KeepFiles);
+		Stations room(s);
+		room.believed[0] = moved * room.believed[0];
+		s.driver->SetUniverseLock(calibrating);
+		SamePlace("calibrating again, a moved station (mm)", devicesOnly(s, room), jumped);
+		s.driver->SetUniverseLock(calibrated);
+		SamePlace("the new calibration isn't corrected by the old reference (mm)", devicesOnly(s, room), jumped);
+		reportStations(s, room);
+		SamePlace("nor once the stations report (mm)", devicesOnly(s, room), jumped);
+		expect(s.Status().lockBases == 2, "status: both locked");
+	}
+
+	{
+		Session s;
+		Stations room(s);
+		s.driver->SetUniverseLock(on);
+		devicesOnly(s, room);
+		reportStations(s, room);
+		s.driver->SetUniverseLock(calibrated);
+		expect(s.Status().lockBases == 2, "stations that report just before the calibration is saved count too");
+	}
+	{
+		Session s;
+		Stations room(s);
+		s.driver->SetUniverseLock(on);
+		devicesOnly(s, room);
+		s.driver->SetUniverseLock(calibrated);
+		devicesOnly(s, room);
+		auto hip = [&] { return s.World(HipTracker, room.Reported(SomePose, 1)); };
+		room.believed[0] = moved * room.believed[0];
+		s.World(Station1, MakePose(room.believed[0]));
+		fakeTicks += 11111;
+		SamePlace("only one station moves and reports: its device is held (mm)", s.World(Controller, room.Reported(SomePose, 0)), held);
+		SamePlace("and the silent station's device stays put (mm)", hip(), held);
+		room.believed[1] = moved * room.believed[1];
+		SamePlace("held as well when that station moves (mm)", hip(), held);
+		s.World(Station2, MakePose(room.believed[1]));
+		SamePlace("and once it reports (mm)", hip(), held);
+		expect(s.Status().lockBases == 2, "status: both locked");
+	}
+	{
+		Session s;
+		Stations room(s);
+		s.driver->SetUniverseLock(on);
+		devicesOnly(s, room);
+		s.driver->SetUniverseLock(calibrated);
+		reportStations(s, room);
+		s.driver->Cleanup(); // with no status request in between, which would save it too
+	}
+	{
+		Session s(Session::KeepFiles);
+		s.driver->SetUniverseLock(on);
+		expect(s.Status().lockBases == 2, "a reference completed just before SteamVR closes is saved");
+	}
+
 	section("Lock Base Stations: stations that disagreed at calibration");
 	{
 		Session s;
@@ -1053,6 +1227,8 @@ static void TestLatencyWithoutTracker()
 	// The same 10 s of motion each time, `setUp` deciding on the settings; then where the controller ends up.
 	struct Result { Rigid reported, delivered; double rmsMm, rmsDeg; bool good; };
 	auto play = [&](const protocol::SetHmdTracker& command, auto setUp) {
+		// At the same time too: rounding depends on the clock and can move a sample across a cutoff of the predictor.
+		fakeTicks = 1000000000;
 		Session s;
 		s.Calibrate(Controller, still.calibration);
 		setUp(s);

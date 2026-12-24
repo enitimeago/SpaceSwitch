@@ -1016,6 +1016,11 @@ void LighthouseEngine::NoteTrackerState(bool trackerOK, bool usingSlam, const vr
 	st.lastResult = tp.eTrackingResult;
 }
 
+void LighthouseEngine::Cleanup()
+{
+	universeLock.flush();
+}
+
 void LighthouseEngine::OwnershipChanged(bool owns, bool changedHeadset)
 {
 	alignment::ClearPoseState(transforms, deviceFilters);
@@ -1027,6 +1032,13 @@ void LighthouseEngine::OwnershipChanged(bool owns, bool changedHeadset)
 	stayRunning = false;
 	if (changedHeadset) universeLock.SetEnabled(false);
 	universeLock.SetEnabled(owns);
+}
+
+void LighthouseEngine::ObserveDevicePose(uint32_t openVRID, const vr::DriverPose_t& pose)
+{
+	LARGE_INTEGER now;
+	QueryPerformanceCounter(&now);
+	universeLock.observe(openVRID, pose, QpcSeconds(now), hmdTracker.hmdID);
 }
 
 void LighthouseEngine::HandleDevicePoseUpdated(uint32_t openVRID, vr::DriverPose_t& pose)

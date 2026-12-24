@@ -41,6 +41,7 @@ void DriverHost::Cleanup()
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
 	shuttingDown = true;
 	qlhs::Cleanup();
+	lighthouse.Cleanup();
 	DisableHooks();
 	CloseLogFile();
 	VR_CLEANUP_SERVER_DRIVER_CONTEXT();
@@ -49,18 +50,21 @@ void DriverHost::Cleanup()
 void DriverHost::SetDeviceTransform(const protocol::SetDeviceTransform& newTransform)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
+	UpdatePoseOwner(alignment::CurrentOwner());
 	lighthouse.SetDeviceTransform(newTransform);
 }
 
 void DriverHost::SetHmdTracker(const protocol::SetHmdTracker& cmd)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
+	UpdatePoseOwner(alignment::CurrentOwner());
 	lighthouse.SetHmdTracker(cmd);
 }
 
 void DriverHost::SetSlamSync(const protocol::SetSlamSync& cmd)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
+	UpdatePoseOwner(alignment::CurrentOwner());
 	lighthouse.SetSlamSync(cmd);
 }
 
@@ -73,6 +77,7 @@ void DriverHost::SetOneEuro(const protocol::SetOneEuro& cmd)
 void DriverHost::SetUniverseLock(const protocol::SetUniverseLock& cmd)
 {
 	std::lock_guard<std::recursive_mutex> alignmentGuard(alignmentMutex);
+	UpdatePoseOwner(alignment::CurrentOwner());
 	lighthouse.SetUniverseLock(cmd);
 }
 
@@ -130,6 +135,8 @@ static_assert(SameValue(protocol::YieldReason::None, alignment::Yield::None) &&
 void DriverHost::GetStatus(protocol::DriverStatus& status)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
+ // Or it would report the new owner along with the alignment of the old one.
+ UpdatePoseOwner(alignment::CurrentOwner());
  status.yieldReason = static_cast<protocol::YieldReason>(alignment::CurrentYield());
  status.alignmentOwner = static_cast<protocol::AlignmentOwner>(alignment::CurrentOwner());
  status.cameraInitReason = static_cast<int>(qlhs::Reason());
@@ -137,16 +144,23 @@ void DriverHost::GetStatus(protocol::DriverStatus& status)
  lighthouse.GetStatus(status);
 }
 
+void DriverHost::UpdatePoseOwner(alignment::Owner owner)
+{
+ bool changedHeadset = headsetResetPending; headsetResetPending = false;
+ // Identity changes reset state even when Lighthouse stays the alignment owner.
+ if (owner != poseOwner || changedHeadset) lighthouse.OwnershipChanged(owner == alignment::Owner::Lighthouse, changedHeadset);
+ poseOwner = owner;
+}
+
 void DriverHost::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
 {
  std::lock_guard<std::recursive_mutex> guard(alignmentMutex);
  if (shuttingDown) return;
  ObserveHeadset();
- bool changedHeadset = headsetResetPending; headsetResetPending = false;
  auto owner = alignment::CurrentOwner();
+ // Before the cameras can change the pose. Another driver may already have changed it, so not then.
+ if (owner != alignment::Owner::External) lighthouse.ObserveDevicePose(id, pose);
  if (owner != alignment::Owner::External && !headsetIdentity.pending) owner = qlhs::Pose(id, pose);
- // Identity changes reset state even when Lighthouse stays the alignment owner.
- if (owner != poseOwner || changedHeadset) lighthouse.OwnershipChanged(owner == alignment::Owner::Lighthouse, changedHeadset);
- poseOwner = owner;
+ UpdatePoseOwner(owner);
  if (owner == alignment::Owner::Lighthouse) lighthouse.HandleDevicePoseUpdated(id, pose);
 }

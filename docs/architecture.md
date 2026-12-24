@@ -33,8 +33,10 @@ Update this list as the restructure lands.
 - **Two engines, no shared interface:** The host calls the two engines directly, and their pose
   interfaces differ on purpose. Cameras process every eligible raw pose, whoever owns it, and write
   their result in the same pass, under their own lock and the DLL-load fence. Lighthouse calibration
-  sees a pose only while it owns it. A common base class would hide that and save nothing. The host
-  decides the owner, records changes of it and tells the Lighthouse engine about them.
+  handles a pose only while it owns it. Otherwise it only notes where base stations are, as they can go
+  minutes without reporting again. A common base class would hide that and save nothing. The host
+  decides the owner, records changes of it and tells the Lighthouse engine about them, before it passes
+  on a pose or any alignment the overlay sends.
 - **Ownership queries never take the host's lock:** the camera engine's worker asks who owns the poses
   while it holds the engine's lock, and a pose takes the two locks in the other order.
 - **Every pose is delivered exactly once:** routing can change a pose but not drop it. A hidden device is

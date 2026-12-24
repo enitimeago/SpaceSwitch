@@ -66,6 +66,10 @@ public:
  void RouteDevicePose(uint32_t openVRID, vr::DriverPose_t &pose);
 
 private:
+	// Tells the Lighthouse engine if the poses changed hands or the headset changed, which clears its alignment.
+	// Must come before any alignment the overlay sends, or the next pose would clear that too, and before status.
+	void UpdatePoseOwner(alignment::Owner owner);
+
 	std::recursive_mutex alignmentMutex;
 	bool shuttingDown = false;
 	alignment::Owner poseOwner = alignment::Owner::Lighthouse;
