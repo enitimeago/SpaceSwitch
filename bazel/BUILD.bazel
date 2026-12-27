@@ -1,1 +1,19 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
 exports_files(["write_build_stamp.bat"])
+
+# Writes the files LHSync's CMake build generates (lhsync.bzl).
+cc_binary(
+    name = "lhsync_codegen",
+    srcs = ["lhsync_codegen.cpp"],
+    visibility = ["//3rdparty:__pkg__"],
+)
+
+# main of the lhsync_*_tests in //3rdparty.
+cc_library(
+    name = "lhsync_test_main",
+    testonly = True,
+    srcs = ["lhsync_test_main.cpp"],
+    visibility = ["//3rdparty:__pkg__"],
+    deps = ["//3rdparty:lhsync_doctest"],
+)

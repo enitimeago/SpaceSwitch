@@ -1,7 +1,8 @@
-# Third-party libraries and the vendored QuestLHSync engine and tools. When
-# updating QuestLHSync, see docs/questlhsync-updates.md.
+# Third-party libraries, the vendored QuestLHSync engine and tools, and the
+# vendored LHSync engine. When updating QuestLHSync, see docs/questlhsync-updates.md.
 
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library", "cc_test")
+load("//bazel:lhsync.bzl", "lhsync_generated")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -130,3 +131,240 @@ cc_library(
         "nettest",
     ]
 ]
+
+# LHSync (LHSync/), QuestLHSync's successor. Nothing in SpaceSwitch links it yet. The libraries, flags
+# and tests follow its CMakeLists.txt files; its app, SteamVR driver and headset parts aren't built.
+LHSYNC_COPTS = [
+    "/fp:precise",
+    "/utf-8",
+]
+
+LHSYNC_DEFINES = [
+    "NOMINMAX",
+    "WIN32_LEAN_AND_MEAN",
+    "_CRT_SECURE_NO_WARNINGS",
+]
+
+lhsync_generated(
+    name = "lhsync_version",
+    srcs = ["LHSync/VERSION"],
+    out = "lhsync_generated/core/util/version.h",
+    kind = "version",
+)
+
+lhsync_generated(
+    name = "lhsync_manifests_source",
+    srcs = glob(["LHSync/headsets/*/headset.json"]),
+    out = "lhsync_generated/headset_manifests_generated.cpp",
+    kind = "manifests",
+)
+
+lhsync_generated(
+    name = "lhsync_rigs_source",
+    srcs = glob(["LHSync/headsets/*/rig.cpp"]),
+    out = "lhsync_generated/headsets_generated.cpp",
+    kind = "rigs",
+)
+
+# Every header, included from LHSync's root as "core/...", "service/...".
+cc_library(
+    name = "lhsync_headers",
+    hdrs = glob([
+        "LHSync/core/**/*.h",
+        "LHSync/platform/**/*.h",
+        "LHSync/service/**/*.h",
+    ]) + [
+        "LHSync/third_party/openhouse/room_shm.h",
+        ":lhsync_version",
+    ],
+    includes = [
+        "LHSync",
+        "lhsync_generated",
+    ],
+)
+
+cc_library(
+    name = "lhsync_core",
+    srcs = glob([
+        "LHSync/core/**/*.cpp",
+        "LHSync/headsets/*/rig.cpp",
+    ]) + [
+        ":lhsync_manifests_source",
+        ":lhsync_rigs_source",
+    ],
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [":lhsync_headers"],
+)
+
+cc_library(
+    name = "lhsync_platform",
+    srcs = glob([
+        "LHSync/platform/*.cpp",
+        "LHSync/platform/win/**/*.cpp",
+    ]),
+    copts = LHSYNC_COPTS,
+    linkopts = [
+        "ws2_32.lib",
+        "iphlpapi.lib",
+        "setupapi.lib",
+        "hid.lib",
+        "shell32.lib",
+        "ole32.lib",
+        "advapi32.lib",
+        "winhttp.lib",
+    ],
+    local_defines = LHSYNC_DEFINES,
+    deps = [":lhsync_core"],
+)
+
+# The service: the headset link, the engine and the control endpoint, for a host to run.
+cc_library(
+    name = "lhsync_service",
+    srcs = glob(["LHSync/service/**/*.cpp"]),
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [
+        ":lhsync_core",
+        ":lhsync_platform",
+    ],
+)
+
+# Runs a recording through the engine; --gravity runs its accelerometer lines through the gravity filter.
+cc_binary(
+    name = "lhsync_replay",
+    srcs = glob([
+        "LHSync/tools/replay/*.cpp",
+        "LHSync/tools/replay/*.h",
+    ]),
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [":lhsync_core"],
+)
+
+# Simulated sessions through the engine, for LHSync/tools/run_scenarios.py --sim.
+cc_library(
+    name = "lhsync_sim_lib",
+    srcs = [
+        "LHSync/tools/sim/scenario.cpp",
+        "LHSync/tools/sim/sim.cpp",
+    ],
+    hdrs = glob(["LHSync/tools/sim/*.h"]),
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [":lhsync_core"],
+)
+
+cc_binary(
+    name = "lhsync_sim",
+    srcs = ["LHSync/tools/sim/main.cpp"],
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [":lhsync_sim_lib"],
+)
+
+# LHSync's unit tests. They use loopback, temp folders and endpoint names of their own.
+cc_library(
+    name = "lhsync_doctest",
+    testonly = True,
+    hdrs = ["LHSync/third_party/doctest/doctest.h"],
+    includes = ["LHSync"],
+)
+
+lhsync_generated(
+    name = "lhsync_rig_payloads",
+    srcs = glob(["LHSync/headsets/*/tests/payload*.json"]),
+    out = "lhsync_generated/core_rig_payloads.inc",
+    kind = "payloads",
+)
+
+cc_library(
+    name = "lhsync_test_fakes",
+    testonly = True,
+    srcs = [
+        "LHSync/tools/fake_headset/fake_headset.cpp",
+        "LHSync/tools/fake_host/fake_host.cpp",
+        "LHSync/tools/fake_room/room_writer.cpp",
+    ],
+    hdrs = glob(["LHSync/tools/fake_*/*.h"]),
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [
+        ":lhsync_core",
+        ":lhsync_platform",
+    ],
+)
+
+[
+    cc_test(
+        name = "lhsync_%s_test" % name,
+        srcs = glob(["LHSync/tests/unit/%s/*.cpp" % name]) + glob(
+            ["LHSync/tests/unit/%s/*.h" % name],
+            allow_empty = True,
+        ) + extra_srcs,
+        copts = LHSYNC_COPTS,
+        data = ["LHSync/VERSION"] + glob([
+            "LHSync/headsets/*/tests/*.json",
+            "LHSync/tests/fixtures/**",
+            "LHSync/tests/rigs/*.json",
+        ]),
+        # Service tests look for this name in what the service writes. A short real one can be part of a word.
+        env = {"USERNAME": "lhsync-test-user"},
+        local_defines = LHSYNC_DEFINES + ['LHSYNC_SOURCE_DIR=\\".\\"'],
+        # Mostly waiting on timeouts (service) or many simulated minutes (sim).
+        shard_count = {
+            "service": 8,
+            "sim": 4,
+        }.get(name),
+        deps = ["//bazel:lhsync_test_main"] + deps,
+    )
+    for name, extra_srcs, deps in [
+        ("core_engine", [], [":lhsync_core"]),
+        ("core_link", [], [":lhsync_core"]),
+        (
+            "core_rig",
+            glob(["LHSync/headsets/*/tests/rig_test.cpp"]) + [":lhsync_rig_payloads"],
+            [":lhsync_core"],
+        ),
+        ("core_room", [], [":lhsync_core"]),
+        ("core_solve", [], [":lhsync_core"]),
+        ("core_time", [], [":lhsync_core"]),
+        ("core_track", [], [":lhsync_core"]),
+        ("doorman", [], [":lhsync_service"]),
+        ("gravity", [], [":lhsync_core"]),
+        ("math", [], [":lhsync_core"]),
+        (
+            "service",
+            [
+                "LHSync/app/pages/model.cpp",
+                "LHSync/app/pages/model.h",
+            ],
+            [
+                ":lhsync_service",
+                ":lhsync_test_fakes",
+            ],
+        ),
+        ("sim", [], [":lhsync_sim_lib"]),
+        (
+            "stations",
+            [],
+            [
+                ":lhsync_service",
+                ":lhsync_test_fakes",
+            ],
+        ),
+        ("util", [], [":lhsync_core"]),
+    ]
+]
+
+# lhsync_platform's tests. They have a main of their own, and start test_platform.exe by that name.
+cc_test(
+    name = "test_platform",
+    srcs = glob(["LHSync/tests/unit/platform/*.cpp"]),
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [
+        ":lhsync_doctest",
+        ":lhsync_platform",
+    ],
+)
