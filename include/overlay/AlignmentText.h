@@ -15,6 +15,7 @@ constexpr const char* CameraProblem(CameraAvailability cameras) {
     case CameraAvailability::StandaloneInstalled: return "Standalone QuestLHSync or LHSync is installed";
     case CameraAvailability::OtherDriverLoaded: return "Another alignment driver is loaded";
     case CameraAvailability::CheckFailed: return "Couldn't check for other camera drivers";
+    case CameraAvailability::StartFailed: return "The cameras couldn't start";
     case CameraAvailability::RestartRequired: return "Headset changed: restart SteamVR";
     case CameraAvailability::WiredHeadset: return "Camera alignment is off for a wired headset.";
     case CameraAvailability::UnsupportedHeadset: return "The cameras don't support this headset";
@@ -29,6 +30,7 @@ constexpr const char* CameraHelp(CameraAvailability cameras) {
     case CameraAvailability::Disabled: return "Cameras disabled by driver_questlhsync.enable. Restart SteamVR after enabling.";
     case CameraAvailability::StandaloneInstalled: return "Built-in cameras unavailable. Unregister standalone QuestLHSync or LHSync and restart SteamVR; check the driver log.";
     case CameraAvailability::CheckFailed: return "Built-in cameras unavailable: SpaceSwitch couldn't check for other camera drivers. Restart SteamVR; if it persists, check the driver log.";
+    case CameraAvailability::StartFailed: return "Built-in cameras couldn't start. Restart SteamVR; if it persists, check the driver log.";
     case CameraAvailability::RestartRequired: return "Headset changed: restart SteamVR to use cameras.";
     case CameraAvailability::WiredHeadset: return "Camera alignment is off for a wired headset.";
     case CameraAvailability::UnsupportedHeadset: return "Camera alignment is unavailable for this headset; lighthouse devices are left alone.";

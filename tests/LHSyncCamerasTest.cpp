@@ -4,8 +4,10 @@
 // the devices move, in real time. How the engine shares the poses with Lighthouse calibration is up to the adapter:
 // see CameraAdapterTest.
 #include "LHSyncCameras.h"
+#include "core/engine/headset_state.h"
 #include "core/engine/settings.h"
 #include "core/link/protocol.h"
+#include "core/util/device_id.h"
 #include "core/util/files.h"
 #include "platform/clock.h"
 #include "platform/process.h"
@@ -51,6 +53,8 @@ struct FakeProps : lhsync::DeviceProps {
   uint64_t Container(uint32_t id) override { return id + 1; }
 };
 const FakeProps::Device Frame{vr::TrackedDeviceClass_HMD, "cv", "FRAME-1", "Steam Frame", "vrlink"};
+const FakeProps::Device QuestPro{vr::TrackedDeviceClass_HMD, "oculus", "QUEST-1", "Meta Quest Pro", "oculus_virtualdesktop"};
+const FakeProps::Device Quest3{vr::TrackedDeviceClass_HMD, "oculus", "QUEST-2", "Meta Quest 3", "oculus_virtualdesktop"};
 const FakeProps::Device Placeholder{vr::TrackedDeviceClass_HMD, "vrlink", "NONE", "Disconnected VRLink Headset", ""};
 const FakeProps::Device Wired{vr::TrackedDeviceClass_HMD, "somecable", "WIRED-1", "Some Cable Headset", ""};
 
@@ -62,7 +66,8 @@ struct Session {
   std::unique_ptr<LHSyncCameras> cameras;
 
   // payload: the module's camera calibration.
-  explicit Session(const std::string& name, const FakeProps::Device& headset, const std::string& payload = "") {
+  explicit Session(const std::string& name, const FakeProps::Device& headset, const std::string& payload = "",
+                   double otherHeadsetRetry = 60) {
     lhsync::fakeheadset::FakeHeadsetConfig config;
     config.model = "Steam Frame";
     config.part = "2.0.1";
@@ -80,7 +85,7 @@ struct Session {
     options.link_reply_window_s = 0.3;
     options.openhouse_room = options.builtin_imu = false;
     cameras = std::make_unique<LHSyncCameras>(props, [this] { return blocked.load(); }, [](const std::string& s) { MESSAGE(s); });
-    REQUIRE_MESSAGE(cameras->Run(options, {{"192.0.2.1"}, false, false, false}, &error), error);
+    REQUIRE_MESSAGE(cameras->Run(options, {{"192.0.2.1"}, false, false, false, otherHeadsetRetry}, &error), error);
   }
   ~Session() {
     cameras.reset();
@@ -174,6 +179,81 @@ TEST_CASE("which headsets the cameras can be used with") {
   CHECK(fit("lighthouse", "", "Index", true) == HeadsetFit::Wired);
 }
 
+TEST_CASE("which headset's cameras may be used with it") {
+  auto model = [](const char* system, const char* actual, const char* name, bool any = false) {
+    return RequiredModel({system, actual, name, "", "", ""}, any);
+  };
+  CHECK(model("cv", "vrlink", "Steam Frame") == "Steam Frame");
+  CHECK(model("cv", "vrlink", "Deckard MP") == "Steam Frame");
+  CHECK(model("oculus", "", "Meta Quest 3") == "Quest 3");
+  CHECK(model("oculus", "", "Meta Quest 3S") == "Quest 3S");
+  CHECK(model("oculus", "oculus_virtualdesktop", "Meta Quest Pro") == "Quest Pro");
+  // These names don't tell.
+  CHECK(model("oculus", "oculus_virtualdesktop", "Meta Quest 3") == "");
+  CHECK(model("alvr_server", "", "Meta Quest Pro") == "");
+  CHECK(model("cv", "vrlink", "Steam Frame", true) == "");
+}
+
+// The Steam Frame has been aligned here before, so LHSync has an alignment for it as soon as it is linked.
+void AlignedBefore(Session& s) {
+  s.props.devices[Tracker] = {vr::TrackedDeviceClass_GenericTracker, "lighthouse", "LHR-00000001", "Tracker", ""};
+  s.props.devices[Station1] = {vr::TrackedDeviceClass_TrackingReference, "lighthouse", "LHB-00000001", "Station", ""};
+  s.props.devices[Station2] = {vr::TrackedDeviceClass_TrackingReference, "lighthouse", "LHB-00000002", "Station", ""};
+  lhsync::HeadsetState state;
+  for (const auto& [id, serial, at] : {std::tuple{Station1, "LHB-00000001", V3{-2.4, 2.3, -2.4}}, {Station2, "LHB-00000002", V3{2.4, 2.0, 2.1}}}) {
+    auto pose = MakePose(at, {1, 0, 0, 0});
+    s.Align(id, pose);
+    state.stations[lhsync::DeviceId(serial)] = at + V3{1, 0, 2};
+  }
+  const auto key = lhsync::HeadsetKey("Steam Frame", lhsync::DeviceId(lhsync::fakeheadset::FakeHeadsetConfig().serial));
+  REQUIRE(lhsync::SaveHeadsetState(lhsync::HeadsetStatePath(s.dir, key), state, false));
+}
+
+TEST_CASE("a saved alignment is used at once, and kept when the headset sleeps") {
+  Session s("saved", Frame);
+  AlignedBefore(s);
+  CHECK(s.Until(10, [&] { return s.cameras->State().holding; }));
+  s.module.Stop();
+  CHECK(s.Until(15, [&] { return !s.Connected(); }));
+  CHECK(!s.Until(1, [&] { return !s.cameras->State().holding; }));
+}
+
+TEST_CASE("a Steam Frame left awake isn't used for a Quest Pro") {
+  Session s("other", QuestPro, "", 3);
+  AlignedBefore(s);
+  bool claimed = false, touched = false;
+  const auto watch = [&] {
+    auto pose = MakePose({1, 1, 1}, {1, 0, 0, 0});
+    touched = touched || s.Align(Tracker, pose);
+    const auto state = s.cameras->State();
+    claimed = claimed || state.connecting || state.hiding || state.holding;
+  };
+  CHECK(s.Until(10, [&] { watch(); return s.module.connected(); }));
+  CHECK(s.Until(2, [&] { watch(); return !s.module.connected(); }));
+  CHECK(s.Until(15, [&] { watch(); return s.module.connections() >= 2; }));
+  // It goes to sleep, as the Camera tab suggests.
+  s.module.Stop();
+  s.Until(3, [&] { watch(); return false; });
+  CHECK(!claimed);
+  CHECK(!touched);
+  CHECK(s.cameras->State().availability == alignment::CameraAvailability::Available);
+}
+
+TEST_CASE("Virtual Desktop's Quest 3 can be any headset") {
+  Session s("any", Quest3);
+  CHECK(s.Until(10, [&] { return s.Connected(); }));
+}
+
+TEST_CASE("nothing changes halfway through a pose") {
+  Session s("halfway", Frame);
+  {
+    std::lock_guard<std::recursive_mutex> pose(s.cameras->Mutex());
+    REQUIRE(s.Until(10, [&] { return s.module.connected(); }));
+    CHECK(!s.Until(1, [&] { return s.Connected(); }));
+  }
+  CHECK(s.Until(10, [&] { return s.Connected(); }));
+}
+
 TEST_CASE("a wired headset never reaches for a headset module") {
   Session s("wired", Wired);
   CHECK(!s.Until(2, [&] { return s.module.discovery_requests() > 0; }));
@@ -230,14 +310,27 @@ TEST_CASE("a simulated session aligns") {
   s.props.devices[Station1] = {vr::TrackedDeviceClass_TrackingReference, "lighthouse", "LHB-00000001", "Station", ""};
   s.props.devices[Station2] = {vr::TrackedDeviceClass_TrackingReference, "lighthouse", "LHB-00000002", "Station", ""};
 
-  // Base stations report once, before anything has looked at the devices.
+  // Base stations report once, before anything has looked at the devices: one to the cameras, one before they started.
   const Quat level{1, 0, 0, 0};
   vr::DriverPose_t station1{};
   V3 station1At;
   for (const auto& station : sim.Snapshot(0).stations) {
     auto pose = MakePose(station.p, lhsync::ToQuat(station.R));
     if (station.channel == 1) { station1 = pose; station1At = station.p; }
-    CHECK(!s.Align(station.channel == 1 ? Station1 : Station2, pose));
+    if (station.channel == 1) CHECK(!s.Align(Station1, pose));
+    else {
+      std::vector<vr::TrackedDevicePose_t> raw(vr::k_unMaxTrackedDeviceCount);
+      auto& seen = raw[Station2];
+      for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) seen.mDeviceToAbsoluteTracking.m[r][c] = static_cast<float>(station.R.m[r][c]);
+      }
+      seen.mDeviceToAbsoluteTracking.m[0][3] = static_cast<float>(station.p.x);
+      seen.mDeviceToAbsoluteTracking.m[1][3] = static_cast<float>(station.p.y);
+      seen.mDeviceToAbsoluteTracking.m[2][3] = static_cast<float>(station.p.z);
+      seen.eTrackingResult = vr::TrackingResult_Running_OK;
+      seen.bPoseIsValid = seen.bDeviceIsConnected = true;
+      s.cameras->StoreRawPoses(raw.data(), vr::k_unMaxTrackedDeviceCount);
+    }
   }
   REQUIRE(s.Until(10, [&] { return s.Connected(); }));
   {

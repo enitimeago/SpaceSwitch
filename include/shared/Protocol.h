@@ -17,7 +17,7 @@
 
 namespace protocol
 {
-	const uint32_t Version = 22; // 22: DriverStatus says state, reason and cameras
+	const uint32_t Version = 23; // 23: cameras can be StartFailed
 
 	struct AlignmentPolicy { alignment::Method method; char serial[256]; };
 	enum RequestType

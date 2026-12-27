@@ -20,8 +20,8 @@ namespace {
 std::atomic<InitReason> reason{InitReason::Stopped};
 std::atomic<bool> started{false};
 std::atomic<bool> restartRequired{false};
-const CameraEngine questLHSync{"QuestLHSync", EngineInit, EngineCleanup, EngineRunFrame, EngineState, EngineMutex,
-  EngineApply, EngineEffectSettings, EngineSetEffects, EngineBoundHeadset};
+const CameraEngine questLHSync{"QuestLHSync", [](vr::IVRDriverContext* ctx) { EngineInit(ctx); return true; }, EngineCleanup, EngineRunFrame, EngineState, EngineMutex,
+  EngineApply, EngineEffectSettings, EngineSetEffects, EngineBoundHeadset, nullptr};
 // Chosen once, before started is set.
 std::atomic<const CameraEngine*> activeEngine{&questLHSync};
 const CameraEngine& Engine() { return *activeEngine.load(); }
@@ -78,6 +78,7 @@ static alignment::CameraAvailability NotRunning(InitReason why) {
   case InitReason::Installed: return StandaloneInstalled;
   case InitReason::Loaded: return OtherDriverLoaded;
   case InitReason::Unreadable: return CheckFailed;
+  case InitReason::Failed: return StartFailed;
   case InitReason::Running: // not yet started
   case InitReason::Stopped: break;
  }
@@ -116,7 +117,11 @@ void Init(vr::IVRDriverContext* ctx) {
   }
   if (ExternalLoaded()) return;
   activeEngine = &ChosenEngine();
-  Engine().Init(ctx);
+  if (!Engine().Init(ctx)) {
+    reason = InitReason::Failed;
+    LOG("%s embedded: not initialised: it couldn't start", Engine().name);
+    return;
+  }
   started = true;
   if (ExternalLoaded()) return;
   LOG("%s embedded: initialised", Engine().name);
@@ -159,5 +164,10 @@ alignment::Owner Pose(uint32_t id, vr::DriverPose_t& pose) {
   if (ExternalLoaded()) { DisableEffects(); return alignment::Owner::External; }
   if (started && reason == InitReason::Running) return EnginePose(id, pose);
   return CurrentOwner();
+}
+void ObserveStation(uint32_t id, const vr::DriverPose_t& pose) {
+  if (!started || reason != InitReason::Running || !Engine().ObserveStation || ExternalLoaded() || RestartRequired()) return;
+  std::lock_guard<std::recursive_mutex> l(Engine().Mutex());
+  Engine().ObserveStation(id, pose);
 }
 }

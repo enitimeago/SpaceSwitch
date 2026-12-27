@@ -135,6 +135,7 @@ static const char* CamerasNotUsed(alignment::CameraAvailability cameras) {
   case StandaloneInstalled: return "cameras unavailable: standalone QuestLHSync or LHSync is installed";
   case OtherDriverLoaded: return "cameras unavailable: another alignment driver is loaded";
   case CheckFailed: return "cameras unavailable: couldn't check for other camera drivers";
+  case StartFailed: return "cameras unavailable: they couldn't start";
   case RestartRequired: return "cameras unavailable until SteamVR restarts: the headset changed";
   case WiredHeadset: return "cameras unavailable: wired headset";
   case UnsupportedHeadset: return "cameras unavailable: unsupported headset";
@@ -198,7 +199,10 @@ void DriverHost::RouteDevicePose(uint32_t id, vr::DriverPose_t& pose)
  auto owner = alignment::CurrentOwner();
  // Before the cameras can change the pose. Another driver may already have changed it, so not then.
  if (owner != alignment::Owner::External) lighthouse.ObserveDevicePose(id, pose);
- if (owner != alignment::Owner::External && !headsetIdentity.pending) owner = qlhs::Pose(id, pose);
+ if (owner != alignment::Owner::External) {
+  if (headsetIdentity.pending) qlhs::ObserveStation(id, pose);
+  else owner = qlhs::Pose(id, pose);
+ }
  UpdatePoseOwner(owner);
  if (owner == alignment::Owner::Lighthouse) lighthouse.HandleDevicePoseUpdated(id, pose);
 }

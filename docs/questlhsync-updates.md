@@ -62,5 +62,7 @@ git subtree pull --prefix=3rdparty/LHSync https://github.com/LHSync/LHSync <rele
   status model and texts. New texts need translating in `Localization.cpp`; `//:lhsync_tab_test` finds those of the
   status and details pages.
 - `src/driver/LHSyncCameras.cpp` does what its `hosts/steamvr/steamvr_host.cpp` does in `OnPose`, and relies on
-  `Host::Apply` getting `hide_unplaced` only while linked. Compare both. `//:lhsync_cameras_test` runs a simulated
+  `Host::Apply` getting `hide_unplaced` only while linked. Compare both. LHSync links to any headset that answers, so
+  `LinkedToOtherHeadset` leaves the cameras of another model unused, as QuestLHSync does. It reads the linked model
+  from the first entry of `headsets.json`, which `HeadsetLink` has to write before it reports the link. `//:lhsync_cameras_test` runs a simulated
   session through it.

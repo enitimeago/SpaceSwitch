@@ -549,10 +549,9 @@ namespace ui
 		return OptionRow(label, hint, true, active, designWidth);
 	}
 
-	bool DropdownRow(const char* label, const char* hint, int* index, const char* const* items, int count, float designWidth)
+	bool DropdownRow(const char* label, const char* hint, int* index, const char* const* items, int count, float designWidth, float comboW)
 	{
 		hint = loc::tr(hint);
-		const float comboW = 170.0f;
 		const float padY = px(11.0f);
 		const float w = px(designWidth);
 		const float textW = designWidth - comboW - 16.0f;

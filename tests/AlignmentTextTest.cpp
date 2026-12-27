@@ -19,7 +19,7 @@ static void translated(const char* text) {
 int main() {
   using Cam = CameraAvailability;
   const auto all = {Cam::NotStarted, Cam::Available, Cam::Disabled, Cam::StandaloneInstalled, Cam::OtherDriverLoaded,
-                    Cam::CheckFailed, Cam::RestartRequired, Cam::WiredHeadset, Cam::UnsupportedHeadset};
+                    Cam::CheckFailed, Cam::RestartRequired, Cam::WiredHeadset, Cam::UnsupportedHeadset, Cam::StartFailed};
   for (auto cam : all) {
     const char* problem = CameraProblem(cam);
     check(!problem == (cam == Cam::NotStarted || cam == Cam::Available), "a problem has a name, and nothing else does");

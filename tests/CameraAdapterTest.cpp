@@ -51,12 +51,14 @@ struct FakeEngine
 	Camera headset = Camera::Available;                           // and what it made of it
 	std::atomic<bool> gravity{ false }, relations{ false };       // effects, as they are now
 	int passes = 0;
+	int stations = 0;                                             // poses it got only to keep a base station's place
 	vr::DriverPose_t raw = {};                                    // the last pose it was given
 	bool lockedInPass = true;
 	std::function<void()> duringPass;                             // once the pose is worked out, before the owner is checked
 	std::function<void()> afterOwnerCheck;                        // the pass goes on to update the effects, then writes the pose
 };
 static std::unique_ptr<FakeEngine> engine;
+static bool engineFails = false; // LHSync can't start
 
 static bool LockIsHeld(std::recursive_mutex& mutex)
 {
@@ -110,8 +112,9 @@ namespace qlhs
 	bool EngineBoundHeadset(std::string& serial) { serial = engine->bound; return engine->looked; }
 	const CameraEngine& LHSyncEngine()
 	{
-		static const CameraEngine lhsync{ "LHSync", [](vr::IVRDriverContext* c) { EngineInit(c); ::engine->isLHSync = true; }, EngineCleanup,
-			EngineRunFrame, EngineState, EngineMutex, EngineApply, EngineEffectSettings, EngineSetEffects, EngineBoundHeadset };
+		static const CameraEngine lhsync{ "LHSync", [](vr::IVRDriverContext* c) { EngineInit(c); ::engine->isLHSync = true; return !engineFails; }, EngineCleanup,
+			EngineRunFrame, EngineState, EngineMutex, EngineApply, EngineEffectSettings, EngineSetEffects, EngineBoundHeadset,
+			[](uint32_t, const vr::DriverPose_t&) { ++::engine->stations; ::engine->lockedInPass = ::engine->lockedInPass && LockIsHeld(::engine->mutex); } };
 		return lhsync;
 	}
 
@@ -306,6 +309,9 @@ static void TestNoPass()
 		engine->looked = false; // so that only the pending profile keeps them out, not the restart latch
 		s.steamvr.serial = "HEADSET-B";
 		expect(Passes(s, Controller, 0, Untouched) && s.Is(State::Waiting, Reason::ProfilePending, Camera::Available), "a new headset's profile is pending: nobody aligns");
+		const int before = engine->stations;
+		expect(Passes(s, Station, 0, Untouched) && engine->stations - before == (engine->isLHSync ? 1 : 0) && engine->lockedInPass,
+			"LHSync still learns where a base station is");
 		s.Policy(alignment::Method::Automatic, "HEADSET-B");
 		expect(Passes(s, Controller, 1, ByCameras), "they carry on once it arrives");
 	}
@@ -703,6 +709,24 @@ static void TestEngineSetting()
 	}
 }
 
+static void TestEngineFails()
+{
+	section("the engine can't start");
+	engineSetting = "LHSync";
+	engineFails = true;
+	{
+		Session s;
+		s.Send(Controller); s.Calibrate();
+		expect(Passes(s, Controller, 0, ByLighthouse) && s.Is(State::Lighthouse, Reason::None, Camera::StartFailed), "Lighthouse aligns alone");
+		s.Policy(alignment::Method::Cameras, "HEADSET-A");
+		expect(Passes(s, Controller, 0, Untouched) && s.Is(State::Unavailable, Reason::CamerasUnavailable, Camera::StartFailed), "with Cameras selected, status says why nobody does");
+		s.driver->RunFrame();
+		s.driver->Cleanup();
+		expect(!engine->frames && !engine->stopped, "nothing else is called");
+	}
+	engineFails = false;
+}
+
 int main(int argc, char** argv)
 {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -736,6 +760,7 @@ int main(int argc, char** argv)
 		TestLocks();
 	}
 	TestEngineSetting();
+	TestEngineFails();
 
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
 	return failures ? 1 : 0;

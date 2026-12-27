@@ -31,6 +31,7 @@ enum class CameraAvailability {
   RestartRequired,      // bound to another headset until SteamVR restarts
   WiredHeadset,
   UnsupportedHeadset,
+  StartFailed,          // the driver log says why
 };
 // The engine was started. It may still have nothing to do with this headset.
 constexpr bool CamerasStarted(CameraAvailability c) {

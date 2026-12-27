@@ -957,9 +957,10 @@ void UserInterface::RenderCamera()
 			text("Cameras are off while SpaceSync's driver is loaded. Uninstall SpaceSync and restart SteamVR.", P.textMuted);
 			return;
 		}
-		if (!external && DriverConnected() && CalCtx.driverStatus.cameras == alignment::CameraAvailability::Disabled)
+		if (!external && DriverConnected() && (CalCtx.driverStatus.cameras == alignment::CameraAvailability::Disabled ||
+			CalCtx.driverStatus.cameras == alignment::CameraAvailability::StartFailed))
 		{
-			text(alignment::CameraHelp(alignment::CameraAvailability::Disabled), P.textMuted);
+			text(alignment::CameraHelp(CalCtx.driverStatus.cameras), P.textMuted);
 			return;
 		}
 		// The engine still describes the headset it is bound to, not the one connected now.

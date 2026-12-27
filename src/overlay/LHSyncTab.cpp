@@ -14,6 +14,7 @@
 #undef DrawText
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <ctime>
 #include <filesystem>
@@ -66,7 +67,9 @@ namespace
 	// The service's clock is this PC's, counted from its start.
 	std::string TimeOfDay(double t)
 	{
-		const time_t at = time(nullptr) - (time_t)std::max(0.0, lhsync::platform::MonotonicSeconds() - t);
+		// Fractions included, or it would change between two seconds as the two clocks tick.
+		const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+		const time_t at = (time_t)std::floor(now - std::max(0.0, lhsync::platform::MonotonicSeconds() - t));
 		tm local{};
 		localtime_s(&local, &at);
 		return Fmt("%02d:%02d:%02d", local.tm_hour, local.tm_min, local.tm_sec);
@@ -75,12 +78,19 @@ namespace
 	enum class Mark { Done, Working, Attention, Problem, Off };
 	struct State { std::string code; Mark mark; };
 
+	bool OtherHeadset(const pages::PageModel& m)
+	{
+		const auto& warnings = m.status.warnings;
+		return std::find(warnings.begin(), warnings.end(), "other_headset") != warnings.end();
+	}
 	State StateOf(const pages::PageModel& m)
 	{
 		const auto& s = m.status;
 		std::string code = m.Live() ? s.state : "not_responding";
 		if (code == "acquiring" && s.head == "still") code = "acquiring_still";
 		if (code == "acquiring" && s.head == "frozen") code = "acquiring_frozen";
+		// The driver pauses the search then, by telling LHSync there is no headset.
+		if (m.Live() && OtherHeadset(m)) code = "searching";
 		if (!pages::HasStr("state." + code + ".title")) code = "not_responding";
 		const Mark mark = code == "aligned" ? Mark::Done
 			: code == "searching" || code == "connecting" || code == "settling" || !code.rfind("acquiring", 0) ? Mark::Working
@@ -175,7 +185,8 @@ struct LHSyncTab::Impl
 	Page page = Page::Status;
 	bool stationsOpen = true, inUse = false;
 	bool editingHosts = false; // typed, not saved
-	char hosts[256] = "";
+	std::string hosts, hostsBefore;
+	double hostsSent = -1; // when they were saved, until LHSync has them
 	float width = 0;
 
 	explicit Impl(const std::string& endpoint) : client({ endpoint }) { client.Start(); }
@@ -206,16 +217,21 @@ struct LHSyncTab::Impl
 		const ImVec2 size = TextSize(F.regular, 13, text.c_str());
 		DrawText(ImGui::GetWindowDrawList(), F.regular, 13, ImVec2(rightMiddle.x - size.x, rightMiddle.y - size.y / 2), color, text.c_str());
 	}
-	// The left part of a row, with a second line if there is one.
-	void Label(ImVec2 p, float height, const Picture* picture, const std::string& label, const std::string& description = "")
+	// Text of size 12, over several lines if it is wider than room. 0: always one line.
+	static void Wrapped(ImVec2 p, unsigned color, const std::string& text, float room)
+	{
+		ImGui::GetWindowDrawList()->AddText(F.regular, px(12), p, Col(color), text.c_str(), nullptr, px(room));
+	}
+	// The left part of a row, with a description below if there is one.
+	void Label(ImVec2 p, float height, const Picture* picture, const std::string& label, const std::string& description = "", float room = 0)
 	{
 		auto* dl = ImGui::GetWindowDrawList();
 		if (picture) Draw(dl, *picture, ImVec2(p.x + px(Pad + 10), p.y + px(height / 2)));
 		const float x = p.x + px(picture ? Pad + 36 : Pad), line = TextSize(F.medium, 13, "X").y;
-		const float second = description.empty() ? 0 : TextSize(F.regular, 12, "X").y + px(2);
+		const float second = description.empty() ? 0 : TextSize(F.regular, 12, description.c_str(), room).y + px(2);
 		const float y = p.y + (px(height) - line - second) / 2;
 		DrawText(dl, F.medium, 13, ImVec2(x, y), P.textStrong, label.c_str());
-		if (second) DrawText(dl, F.regular, 12, ImVec2(x, y + line + px(2)), P.textMuted, description.c_str());
+		if (second) Wrapped(ImVec2(x, y + line + px(2)), P.textMuted, description, room);
 	}
 	void Row(Picture picture, const std::string& label, const std::string& value)
 	{
@@ -225,6 +241,13 @@ struct LHSyncTab::Impl
 		Close(p, RowHeight);
 	}
 	struct Action { std::string label; std::function<void()> run; };
+	// In design pixels, with the gap before them.
+	static float ButtonsWidth(const std::vector<Action>& actions)
+	{
+		float w = 0;
+		for (const auto& a : actions) w += TextSize(F.medium, 13, a.label.c_str()).x / px(1) + 2 * ButtonOpts().padX + Gap;
+		return w;
+	}
 	// Buttons that end at right, centred on middle. Returns where they start.
 	static float Buttons(float right, float middle, const std::vector<Action>& actions, bool enabled = true)
 	{
@@ -244,9 +267,10 @@ struct LHSyncTab::Impl
 	}
 	void ActionRow(const Picture* picture, const std::string& label, const std::string& description, const std::vector<Action>& actions, bool enabled = true)
 	{
-		const float height = 62;
+		const float room = width - 2 * Pad - (picture ? 36 : 0) - ButtonsWidth(actions) - Gap;
+		const float height = std::max(62.0f, (TextSize(F.medium, 13, "X").y + TextSize(F.regular, 12, description.c_str(), room).y) / px(1) + 26);
 		const ImVec2 p = Card(height);
-		Label(p, height, picture, label, description);
+		Label(p, height, picture, label, description, room);
 		Buttons(p.x + px(width - Pad), p.y + px(height / 2), actions, enabled);
 		Close(p, height);
 	}
@@ -268,14 +292,15 @@ struct LHSyncTab::Impl
 		const auto& s = model.status;
 		const State state = StateOf(model);
 		const bool live = model.Live(), paused = s.state == "paused" || s.paused;
+		const bool ours = live && !OtherHeadset(model); // or Realign would forget the other headset's alignment
 		{
 			const ImVec2 p = ImGui::GetCursorScreenPos();
 			Draw(ImGui::GetWindowDrawList(), state.mark, ImVec2(p.x + px(22), p.y + px(24)));
 			const float left = Buttons(p.x + px(width), p.y + px(24), {
-				{ T("button.realign"), [&] { Send(Command::Realign); } } }, live && (paused || state.mark != Mark::Off));
+				{ T("button.realign"), [&] { Send(Command::Realign); } } }, ours && (paused || state.mark != Mark::Off));
 			ImGui::SetCursorScreenPos(p);
 			const float pause = Buttons(left - px(Gap), p.y + px(24), {
-				{ T(paused ? "button.resume" : "button.pause"), [&] { Send(Command::Pause, !paused); } } }, live && (paused || s.has_alignment));
+				{ T(paused ? "button.resume" : "button.pause"), [&] { Send(Command::Pause, !paused); } } }, ours && (paused || s.has_alignment));
 			ImGui::SetCursorScreenPos(ImVec2(p.x + px(60), p.y));
 			Text(F.semibold, 19, state.mark == Mark::Done ? P.textBright : state.mark == Mark::Off ? P.textMuted : P.yellow, T(("state." + state.code + ".title").c_str()).c_str());
 			ImGui::SetCursorScreenPos(ImVec2(p.x + px(60), p.y + px(27)));
@@ -288,18 +313,21 @@ struct LHSyncTab::Impl
 		{
 			if (code == "part_old")
 			{
+				if (OtherHeadset(model)) continue; // not the one to update
 				std::vector<Action> update;
 				if (s.part_updatable) update.push_back({ T("warning.part_old.button"), [&] { Send(Command::UpdateHeadset); } });
 				Bar(T("warning.part_old.text", { { "a", OrNone(s.part_version) }, { "b", OrNone(s.part_ships) } }), update);
-				if (!s.part_update.empty()) Bar(s.part_update);
 			}
+			else if (code == "other_headset") Bar(loc::tr("The cameras that answered are on another headset, so they aren't used. Put that headset to sleep, or start LHSync on the one you're wearing."));
 			else if (code == "no_part" || code == "level_none") Bar(T(("warning." + code + ".text").c_str()));
 		}
+		// Not only with part_old, which goes away while the headset part restarts.
+		if (!s.part_update.empty()) Bar(s.part_update);
 		Row(Picture::Headset, T("row.headset"), s.headset_model.empty() && s.headset_address.empty() ? None
 			: T("value.headset", { { "model", OrNone(s.headset_model) }, { "address", OrNone(s.headset_address) } }));
 		Row(Picture::Camera, T("row.cameras"), Number(s.camera_fps, 0, "value.camera_fps"));
 		Stations();
-		Row(Picture::Alignment, T("row.alignment"), !Has(s.since_s) ? None
+		Row(Picture::Alignment, T("row.alignment"), !Has(s.since_s) || OtherHeadset(model) ? None
 			: T(s.has_alignment ? "value.aligned_for" : "value.searching_for", { { "t", Duration(s.since_s) } }));
 		using Report = pages::PageModel::Report;
 		const Picture report = Picture::Report;
@@ -376,7 +404,7 @@ struct LHSyncTab::Impl
 		Group("details.headset", { { "details.model", OrNone(s.headset_model) }, { "details.id", OrNone(s.headset_id) },
 			{ "details.address", OrNone(s.headset_address) }, { "details.firmware", OrNone(s.firmware) }, { "details.part", OrNone(s.part_version) },
 			{ "details.streamer", OrNone(s.streamer) }, { "details.cameras_used", s.cameras_used < 0 ? None : Fmt("%d", s.cameras_used) } });
-		Group("details.lighthouse", { { "details.station_source", s.lighthouse_driver == "openhouse" ? "OpenHouse" : "SteamVR" },
+		Group("details.lighthouse", { { "details.station_source", s.lighthouse_driver.empty() ? None : s.lighthouse_driver == "openhouse" ? "OpenHouse" : "SteamVR" },
 			{ "details.devices_moved", s.tracked_devices < 0 ? None : Fmt("%d", s.tracked_devices) } });
 		ImGui::EndGroup();
 		float bottom = ImGui::GetCursorScreenPos().y;
@@ -426,14 +454,18 @@ struct LHSyncTab::Impl
 		auto toggle = [&](const char* key, const char* hint) {
 			bool on = model.Setting(key, false);
 			if (CheckboxRow(T((std::string("setting.") + key).c_str()).c_str(), hint, &on, width, live)) Set(key, on ? "true" : "false");
+			return on;
 		};
+		const bool recorded = model.Setting("record_sessions", false);
 		toggle("level_with_imu", "Keeps the floor level even with only two base stations.");
-		toggle("record_sessions", "Saves what the cameras report, for bug reports. Recordings stay on this PC.");
+		// The setting only starts recordings, so switching it off has to end the one that is running.
+		if (!toggle("record_sessions", "Saves what the cameras report, for bug reports. Recordings stay on this PC.") && recorded) Send(Command::Record, false);
 
 		// The chosen headset stays listed while it doesn't answer.
 		std::vector<std::string> ids{ "auto" }, names{ T("setting.headset.auto") };
 		for (const auto& c : s.candidates)
 		{
+			if (c.id.empty()) continue; // an address that hasn't answered
 			ids.push_back(c.id);
 			names.push_back(T("setting.headset.candidate", { { "model", OrNone(c.model) }, { "id", c.id } }));
 		}
@@ -445,7 +477,7 @@ struct LHSyncTab::Impl
 		int chosen = s.headset_choice.empty() ? 0 : (int)(std::find(ids.begin(), ids.end(), s.headset_choice) - ids.begin());
 		std::vector<const char*> items;
 		for (const auto& name : names) items.push_back(name.c_str());
-		if (DropdownRow(T("setting.headset").c_str(), "Automatic picks the headset SteamVR is using.", &chosen, items.data(), (int)items.size(), width) && live)
+		if (DropdownRow(T("setting.headset").c_str(), "Automatic picks the headset SteamVR is using.", &chosen, items.data(), (int)items.size(), width, 250) && live)
 		{
 			Command c;
 			c.kind = Command::ChooseHeadset;
@@ -456,7 +488,7 @@ struct LHSyncTab::Impl
 		Hosts(live);
 
 		const std::string reset = T("button.reset_room");
-		SettingRow(T("setting.room"), T("dialog.reset_room.text"), [&](float right, float middle) {
+		SettingRow(T("setting.room"), T("dialog.reset_room.text"), ButtonsWidth({ { reset, {} } }), [&](float right, float middle) {
 			Buttons(right, middle, { { reset, [&] { ImGui::OpenPopup("###ResetRoom"); } } }, live);
 		});
 		ImGui::SetNextWindowSize(ImVec2(px(460), 0), ImGuiCond_Always);
@@ -477,14 +509,15 @@ struct LHSyncTab::Impl
 	}
 
 	// Like the widgets' rows in Theme.cpp, with something else on the right.
-	template<class Control> void SettingRow(const std::string& label, const std::string& hint, Control control)
+	template<class Control> void SettingRow(const std::string& label, const std::string& hint, float controlWidth, Control control)
 	{
-		const float height = 62;
+		const float room = width - controlWidth - Gap;
+		const float height = std::max(62.0f, 25 + (TextSize(F.regular, 13, "X").y + TextSize(F.regular, 12, hint.c_str(), room).y) / px(1));
 		const ImVec2 p = ImGui::GetCursorScreenPos();
 		auto* dl = ImGui::GetWindowDrawList();
 		const float line = TextSize(F.regular, 13, "X").y;
 		DrawText(dl, F.regular, 13, ImVec2(p.x, p.y + px(11)), P.text, label.c_str());
-		DrawText(dl, F.regular, 12, ImVec2(p.x, p.y + px(14) + line), P.textDim, hint.c_str());
+		Wrapped(ImVec2(p.x, p.y + px(14) + line), P.textDim, hint, room);
 		control(p.x + px(width), p.y + px(height / 2));
 		ImGui::SetCursorScreenPos(p);
 		ImGui::Dummy(ImVec2(px(width), px(height)));
@@ -493,23 +526,31 @@ struct LHSyncTab::Impl
 
 	void Hosts(bool live)
 	{
-		if (!editingHosts)
+		std::string saved;
+		if (const auto* list = model.status.settings.get("hosts"))
+			for (const auto& host : list->a) saved += (saved.empty() ? "" : ", ") + host.s;
+		// After saving, what was typed stays until LHSync has it. If that takes too long it can be saved again.
+		if (hostsSent >= 0 && saved != hostsBefore) hostsSent = -1;
+		if (hostsSent >= 0 && lhsync::platform::MonotonicSeconds() - hostsSent > 3)
 		{
-			std::string saved;
-			if (const auto* list = model.status.settings.get("hosts"))
-				for (const auto& host : list->a) saved += (saved.empty() ? "" : ", ") + host.s;
-			strncpy_s(hosts, saved.c_str(), _TRUNCATE);
+			hostsSent = -1;
+			editingHosts = true;
 		}
-		SettingRow(T("setting.headset.address"), loc::tr("Only needed when the headset isn't found on its own."), [&](float right, float middle) {
+		if (!editingHosts && hostsSent < 0) hosts = saved;
+		const std::vector<Action> button{ { T("button.save"), {} } };
+		SettingRow(T("setting.headset.address"), loc::tr("Only needed when the headset isn't found on its own."), 200 + Gap + ButtonsWidth(button), [&](float right, float middle) {
 			auto save = [&] {
 				lhsync::JsonWriter w;
 				w.BeginArray();
-				std::string text = hosts;
-				std::replace_if(text.begin(), text.end(), [](char c) { return c == ',' || c == ';'; }, ' ');
-				for (const auto& host : lhsync::Split(text, ' ')) if (!host.empty()) w.Str(host);
+				std::string text = hosts, list;
+				std::replace_if(text.begin(), text.end(), [](char c) { return c == ',' || c == ';' || c == '\t'; }, ' ');
+				for (const auto& host : lhsync::Split(text, ' '))
+					if (!host.empty()) { w.Str(host); list += (list.empty() ? "" : ", ") + host; }
 				w.EndArray();
 				Set("hosts", w.str());
 				editingHosts = false;
+				hostsBefore = saved;
+				hostsSent = list == saved ? -1 : lhsync::platform::MonotonicSeconds();
 			};
 			const float left = Buttons(right, middle, { { T("button.save"), save } }, live && editingHosts) - px(Gap + 200);
 			PushFont(F.regular, 13);
@@ -518,7 +559,18 @@ struct LHSyncTab::Impl
 			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
 			ImGui::SetCursorScreenPos(ImVec2(left, middle - ImGui::GetFrameHeight() / 2));
 			ImGui::SetNextItemWidth(px(200));
-			if (ImGui::InputTextWithHint("##hosts", pages::Str("setting.headset.address.placeholder"), hosts, sizeof hosts)) editingHosts = true;
+			const auto grow = [](ImGuiInputTextCallbackData* data) {
+				auto& text = *static_cast<std::string*>(data->UserData);
+				text.resize(data->BufTextLen);
+				data->Buf = text.data();
+				return 0;
+			};
+			if (ImGui::InputTextWithHint("##hosts", pages::Str("setting.headset.address.placeholder"), hosts.data(), hosts.capacity() + 1,
+				ImGuiInputTextFlags_CallbackResize, grow, &hosts))
+			{
+				editingHosts = true;
+				hostsSent = -1;
+			}
 			ImGui::PopStyleVar(3);
 			PopFont();
 		});

@@ -8,6 +8,7 @@
 #include "Logging.h"
 #include <filesystem>
 #include <sstream>
+#include <vector>
 
 namespace qlhs {
 namespace {
@@ -40,7 +41,7 @@ std::string DataDir() {
   const auto utf8 = dir.u8string();
   return {utf8.begin(), utf8.end()};
 }
-void Init(vr::IVRDriverContext*) {
+bool Init(vr::IVRDriverContext*) {
   LHSyncSettings settings;
   settings.gravity = Setting("gravity", true);
   settings.record = Setting("record", false);
@@ -54,8 +55,17 @@ void Init(vr::IVRDriverContext*) {
   options.data_dir = DataDir();
   options.endpoint_name = BRAND_CAMERA_ENDPOINT;
   std::string error = "no local app data folder";
-  if (options.data_dir.empty() || !Cameras().Run(options, settings, &error))
+  if (options.data_dir.empty() || !Cameras().Run(options, settings, &error)) {
     LOG("LHSync cameras: not started: %s", error.c_str());
+    return false;
+  }
+  // Base stations that reported before the pose hooks were in. Nothing has been aligned yet: the pipe isn't open.
+  std::vector<vr::TrackedDevicePose_t> raw(vr::k_unMaxTrackedDeviceCount);
+  if (auto* host = vr::VRServerDriverHost()) {
+    host->GetRawTrackedDevicePoses(0, raw.data(), vr::k_unMaxTrackedDeviceCount);
+    Cameras().StoreRawPoses(raw.data(), vr::k_unMaxTrackedDeviceCount);
+  }
+  return true;
 }
 const CameraEngine engine{
   "LHSync",
@@ -69,6 +79,7 @@ const CameraEngine engine{
   [] { return EffectSettings{Cameras().Off(), false, false}; },
   [](bool, bool) noexcept {},
   [](std::string& serial) { return Cameras().BoundHeadset(serial); },
+  [](uint32_t id, const vr::DriverPose_t& pose) { Cameras().ObserveStation(id, pose); },
 };
 }
 const CameraEngine& LHSyncEngine() { return engine; }

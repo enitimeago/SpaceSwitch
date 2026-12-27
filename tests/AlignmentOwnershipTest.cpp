@@ -29,7 +29,7 @@ int main() {
  // What the overlay is told, for every decision.
  using Cam = CameraAvailability;
  for (auto cam : {Cam::NotStarted, Cam::Available, Cam::Disabled, Cam::StandaloneInstalled, Cam::OtherDriverLoaded,
-                  Cam::CheckFailed, Cam::RestartRequired, Cam::WiredHeadset, Cam::UnsupportedHeadset}) {
+                  Cam::CheckFailed, Cam::RestartRequired, Cam::WiredHeadset, Cam::UnsupportedHeadset, Cam::StartFailed}) {
    auto is = [&](Owner owner, Yield yield, bool pending, State state, Reason reason) {
      const auto got = Describe(owner, yield, pending, cam);
      check(got.state == state && got.reason == reason && got.cameras == cam);

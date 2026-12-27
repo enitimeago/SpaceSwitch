@@ -5,7 +5,7 @@
 #include <mutex>
 #include <string>
 namespace qlhs {
-enum class InitReason { Running, Disabled, Installed, Loaded, Unreadable, Stopped };
+enum class InitReason { Running, Disabled, Installed, Loaded, Unreadable, Failed, Stopped };
 // What the cameras are doing, for the host to decide who owns the poses (AlignmentArbiter.h). Not running: not
 // started, or bound to another headset; connecting, hiding and holding are false then. availability is only for the
 // overlay: a headset the engine doesn't handle leaves it running, with nothing to claim the poses with.
@@ -24,6 +24,9 @@ void Cleanup();
 void RunFrame();
 // Changes the pose only if cameras own it. Returns the pose's owner.
 alignment::Owner Pose(uint32_t, vr::DriverPose_t&);
+// Instead of Pose while the headset's profile is pending: lets the engine keep where a base station is, as it may not
+// report again for minutes. Never changes the pose.
+void ObserveStation(uint32_t, const vr::DriverPose_t&);
 // Internal bridge implemented by the upstream glue's QLHS_EMBEDDED blocks.
 void EngineInit(vr::IVRDriverContext*);
 void EngineCleanup();
@@ -53,7 +56,7 @@ void EngineEnabled(bool);
 // loading: it is always QuestLHSync's, which does nothing if that engine wasn't started, and LHSync has no effects.
 struct CameraEngine {
   const char* name;
-  void (*Init)(vr::IVRDriverContext*);
+  bool (*Init)(vr::IVRDriverContext*);  // false: it couldn't start, and nothing else is called
   void (*Cleanup)();
   void (*RunFrame)();
   CameraState (*State)();
@@ -62,6 +65,7 @@ struct CameraEngine {
   EffectSettings (*GetEffectSettings)();
   void (*SetEffects)(bool gravity, bool relations) noexcept;
   bool (*BoundHeadset)(std::string& serial);
+  void (*ObserveStation)(uint32_t, const vr::DriverPose_t&);  // nullptr: it doesn't; called with the lock held
 };
 const CameraEngine& LHSyncEngine();
 }

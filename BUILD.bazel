@@ -415,7 +415,7 @@ cc_test(
         "NOMINMAX",
         "WIN32_LEAN_AND_MEAN",
     ],
-    shard_count = 5,
+    shard_count = 10,
     deps = [
         ":lhsync_cameras",
         "//3rdparty:lhsync_sim_lib",

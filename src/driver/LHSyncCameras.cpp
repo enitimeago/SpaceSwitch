@@ -8,6 +8,7 @@
 #include "core/util/version.h"
 #include "platform/clock.h"
 #include "platform/paths.h"
+#include "service/headset_registry.h"
 #include <algorithm>
 #include <cmath>
 
@@ -53,20 +54,31 @@ const std::vector<lhsync::Module>& Modules() {
   }();
   return modules;
 }
+std::string ModelOf(const HeadsetStrings& h) {
+  std::string model;
+  for (const auto* text : {&h.model, &h.renderModel, &h.serial, &h.manufacturer})
+    if (model.empty()) model = lhsync::ModelForHmd(Modules(), *text);
+  return model;
+}
+const std::string& Streamer(const HeadsetStrings& h) { return h.actualSystem.empty() ? h.system : h.actualSystem; }
+// Virtual Desktop calls every headset newer than the Quest Pro a Quest 3, and ALVR names the one it emulates.
+bool AnyModel(const HeadsetStrings& h, const std::string& model, bool anyHmd) {
+  return anyHmd || (Streamer(h) == "oculus_virtualdesktop" && model != "Quest Pro") || Streamer(h) == "alvr_server";
+}
 }
 
 HeadsetFit FitHeadset(const HeadsetStrings& h, bool anyHmd) {
   if (h.system == "lighthouse") return HeadsetFit::Wired;
-  std::string model;
-  for (const auto* text : {&h.model, &h.renderModel, &h.serial, &h.manufacturer})
-    if (model.empty()) model = lhsync::ModelForHmd(Modules(), *text);
-  const std::string& streamer = h.actualSystem.empty() ? h.system : h.actualSystem;
-  // Virtual Desktop calls every headset newer than the Quest Pro a Quest 3, and ALVR names the one it emulates.
-  const bool any = anyHmd || (streamer == "oculus_virtualdesktop" && model != "Quest Pro") || streamer == "alvr_server";
-  if (!model.empty() || any) return HeadsetFit::Supported;
+  const std::string model = ModelOf(h);
+  if (!model.empty() || AnyModel(h, model, anyHmd)) return HeadsetFit::Supported;
   for (const char* known : {"oculus", "oculus_virtualdesktop", "vrlink", "creolecast"})
-    if (streamer == known) return HeadsetFit::Unsupported;
+    if (Streamer(h) == known) return HeadsetFit::Unsupported;
   return HeadsetFit::Wired;
+}
+
+std::string RequiredModel(const HeadsetStrings& h, bool anyHmd) {
+  const std::string model = ModelOf(h);
+  return AnyModel(h, model, anyHmd) ? "" : model;
 }
 
 LHSyncCameras::LHSyncCameras(lhsync::DeviceProps& props, std::function<bool()> blocked,
@@ -75,6 +87,8 @@ LHSyncCameras::LHSyncCameras(lhsync::DeviceProps& props, std::function<bool()> b
 
 bool LHSyncCameras::Run(const lhsync::ServiceOptions& options, const LHSyncSettings& settings, std::string* error) {
   anyHmd_ = settings.anyHmd;
+  otherHeadsetRetry_ = settings.otherHeadsetRetry;
+  dataDir_ = options.data_dir;
   // LHSync keeps its settings in this file, and the Camera tab changes them. SteamVR's are only for a first start.
   lhsync::Settings file;
   if (!lhsync::FileExists(lhsync::JoinPath(options.data_dir, "settings.json")) ||
@@ -125,6 +139,7 @@ void LHSyncCameras::ReadHeadset() {
   if (fit != HeadsetFit::Unsupported) {
     std::lock_guard<std::mutex> l(boundMutex_);
     bound_ = h.serial;
+    requiredModel_ = RequiredModel(h, anyHmd_);
   }
   fit_ = fit;
 }
@@ -152,12 +167,33 @@ CameraState LHSyncCameras::State() const {
           : fit == HeadsetFit::Unsupported ? CameraAvailability::UnsupportedHeadset : CameraAvailability::Available};
 }
 
+// Base stations report minutes apart, so also keep the poses of devices not classified yet. Only stations are used.
+void LHSyncCameras::StoreStation(uint32_t id, const vr::DriverPose_t& pose, V3 p, const Quat& q) {
+  const auto kind = devices_.kind(id);
+  if (kind != DeviceKind::Station && kind != DeviceKind::Unknown) return;
+  if (pose.poseIsValid && pose.result == vr::TrackingResult_Running_OK && pose.deviceIsConnected && lhsync::PlausiblePose(p, q))
+    stations_.Store(id, p, q);
+}
+
+void LHSyncCameras::ObserveStation(uint32_t id, const vr::DriverPose_t& pose) {
+  if (Off() || id >= vr::k_unMaxTrackedDeviceCount) return;
+  V3 p;
+  Quat q;
+  RawPose(pose, p, q);
+  StoreStation(id, pose, p, q);
+}
+
+void LHSyncCameras::StoreRawPoses(const vr::TrackedDevicePose_t* poses, uint32_t count) {
+  std::lock_guard<std::recursive_mutex> l(mutex_);
+  stations_.StoreRaw(poses, count);
+}
+
 bool LHSyncCameras::AlignPose(uint32_t id, vr::DriverPose_t& pose) {
   if (Off() || id >= vr::k_unMaxTrackedDeviceCount) return false;
   const auto kind = devices_.kind(id);
   if (kind == DeviceKind::Other) return false;
   const bool tracking = pose.poseIsValid && pose.result == vr::TrackingResult_Running_OK;
-  auto* const sink = sink_.load();
+  auto* const sink = usable_ ? sink_.load() : nullptr;
   const double now = MonotonicSeconds();
   V3 p;
   Quat q;
@@ -168,9 +204,7 @@ bool LHSyncCameras::AlignPose(uint32_t id, vr::DriverPose_t& pose) {
     if (sink && finite && pose.poseIsValid) sink->OnHeadPose(now + pose.poseTimeOffset, q, p);
     return false;
   }
-  // Base stations report minutes apart, so also keep the poses of devices not classified yet. Only stations are used.
-  if (kind != DeviceKind::Tracked && tracking && pose.deviceIsConnected && lhsync::PlausiblePose(p, q))
-    stations_.Store(id, p, q);
+  StoreStation(id, pose, p, q);
   if (kind == DeviceKind::Unknown) return false;
   if (kind == DeviceKind::Tracked && sink && finite && tracking)
     sink->OnDevicePose(static_cast<int>(id), now + pose.poseTimeOffset, p, q);
@@ -192,7 +226,11 @@ bool LHSyncCameras::AlignPose(uint32_t id, vr::DriverPose_t& pose) {
 lhsync::HmdInfo LHSyncCameras::Hmd() {
   // Without a headset LHSync searches for none, and drops the link it has.
   if (Off() || fit_ != HeadsetFit::Supported || blocked_()) return {};
-  return devices_.Hmd();
+  auto hmd = devices_.Hmd();
+  // The same after another headset answered, for a while: the one in use may have cameras that answer by then. The rest
+  // stays, as LHSync saves the headset chosen in the Camera tab for this streamer.
+  if (otherHeadset_ && MonotonicSeconds() < searchAgainAt_) hmd.present = false;
+  return hmd;
 }
 
 bool LHSyncCameras::Start(lhsync::HostPoseSink* sink, std::string*) {
@@ -206,11 +244,50 @@ void LHSyncCameras::Stop() {
   sink_ = nullptr;
 }
 
+std::vector<std::string> LHSyncCameras::Warnings() {
+  // Goes on for the next search, in which the other headset usually answers again.
+  if (otherHeadset_ && MonotonicSeconds() < searchAgainAt_ + 10) return {"other_headset"};
+  return {};
+}
+
+// LHSync prefers a headset of SteamVR's model but takes any that answers, such as a Steam Frame left awake next to a
+// Quest Pro. A Host isn't told which one it is. LHSync puts it first in this file before it says it is linked.
+bool LHSyncCameras::LinkedToOtherHeadset() {
+  std::string required;
+  {
+    std::lock_guard<std::mutex> l(boundMutex_);
+    required = requiredModel_;
+  }
+  if (required.empty()) return false;
+  lhsync::HeadsetRegistry registry;
+  registry.Load(lhsync::JoinPath(dataDir_, "headsets.json"), nullptr);
+  // An older entry means the file couldn't be written, so there is no telling.
+  if (registry.entries().empty() || lhsync::platform::WallSeconds() - registry.entries()[0].last_used > 10) return false;
+  const std::string model = lhsync::ModelForHmd(Modules(), registry.entries()[0].model);
+  if (model.empty() || model == required) return false;
+  log_("the cameras that answered are a " + model + "'s, but SteamVR's headset is a " + required + ": not used");
+  return true;
+}
+
 // 20 times a second. hideUnplaced: linked to the headset module, as Run leaves that setting on.
 void LHSyncCameras::Apply(const lhsync::Transform& x, bool hideUnplaced) {
-  slot_.Write(x, hideUnplaced);
-  if (connected_.exchange(hideUnplaced) != hideUnplaced)
-    log_(hideUnplaced ? "connected to the headset module" : "headset module disconnected");
-  if (aligned_.exchange(x.active) != x.active) log_(x.active ? "aligned" : "alignment dropped");
+  if (linked_ != hideUnplaced) {
+    linked_ = hideUnplaced;
+    if (linked_) {
+      otherHeadset_ = LinkedToOtherHeadset();
+      searchAgainAt_ = MonotonicSeconds() + otherHeadsetRetry_;
+      usable_ = !otherHeadset_;
+    }
+  }
+  const bool connected = linked_ && usable_;
+  // LHSync has an alignment for a headset it knows as soon as that is linked, and keeps it after the link ends.
+  const auto alignment = usable_ ? x : lhsync::Transform();
+  // So that a pose, and whose it is, are decided on one state.
+  std::lock_guard<std::recursive_mutex> l(mutex_);
+  slot_.Write(alignment, connected);
+  if (alignment.active) unplacedSince_ = -1;
+  const bool wasConnected = connected_.exchange(connected), wasAligned = aligned_.exchange(alignment.active);
+  if (wasConnected != connected) log_(connected ? "connected to the headset module" : "headset module disconnected");
+  if (wasAligned != alignment.active) log_(alignment.active ? "aligned" : "alignment dropped");
 }
 }

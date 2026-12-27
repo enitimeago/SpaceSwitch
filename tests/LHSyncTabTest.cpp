@@ -22,7 +22,7 @@ static void check(bool ok, const std::string& what) { if (!ok) { std::printf("FA
 
 static const char* Hello = R"({"type":"hello","host":"spaceswitch","version":"2.0.1","data_dir":"C:\\Temp\\LHSync"})";
 static const char* Aligned = R"({"type":"status","t":21.5,"state":"aligned","warnings":[],"hmd":{"streamer":"vrlink"},
-"headset":{"model":"Steam Frame","id":"1a2b3c4d","address":"192.168.1.50","firmware":"SteamOS 20261201","part":"2.0.1","candidates":[{"model":"Steam Frame","id":"1a2b3c4d","address":"192.168.1.50"}]},
+"headset":{"model":"Steam Frame","id":"1a2b3c4d","address":"192.168.1.50","firmware":"SteamOS 20261201","part":"2.0.1","candidates":[{"model":"","id":"","address":"192.168.1.77"},{"model":"Steam Frame","id":"1a2b3c4d","address":"192.168.1.50"}]},
 "link":{"state":"connected","rtt_ms":3.2,"cameras_used":2,"camera_fps":67,"spots_per_s":104,"sightings_per_s":38,"head":"moving"},
 "lighthouse":{"driver":"spaceswitch","settled":true,"stations_listed":2,"tracked_devices":5},
 "stations":[{"serial":"LHB-1A2B3C4D","generation":2,"channel":1,"support":432,"seen_s":0.4,"distance_m":3.34},
@@ -160,6 +160,12 @@ int main(int argc, char** argv)
 			}
 		}
 	}
+	for (auto lang : { loc::Lang::Japanese, loc::Lang::Chinese, loc::Lang::Korean })
+	{
+		loc::SetLanguage(lang);
+		const std::string other = "The cameras that answered are on another headset, so they aren't used. Put that headset to sleep, or start LHSync on the one you're wearing.";
+		check(loc::tr(other.c_str()) != other, "translated: other_headset");
+	}
 	loc::SetLanguage(loc::Lang::English);
 
 	ImGui::CreateContext();
@@ -173,6 +179,7 @@ int main(int argc, char** argv)
 	const std::string pipe = "SpaceSwitchTabTest-" + std::to_string(GetCurrentProcessId());
 	Service service;
 	bool driver = true;
+	float width = 900;
 	LHSyncTab tab(pipe);
 	auto frame = [&](bool notApplied = false) {
 		tab.Poll(driver);
@@ -182,7 +189,7 @@ int main(int argc, char** argv)
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 24));
 		ImGui::Begin("page", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
 		ImGui::PopStyleVar();
-		tab.Render(900, notApplied);
+		tab.Render(width, notApplied);
 		ImGui::End();
 		ImGui::Render();
 		UpdateTextures();
@@ -247,8 +254,23 @@ int main(int argc, char** argv)
 	service.Send(Aligned);
 	until([] { return false; }, 0.3);
 	picture("settings");
+	width = 492; // the page at UI scale 2
+	picture("settings-narrow");
+	tab.Show(LHSyncTab::Page::Status);
+	picture("status-narrow");
+	tab.Show(LHSyncTab::Page::Settings);
+	width = 900;
 	sends({ "lhsync", "Level with tracker accelerometers", "##row" }, R"("cmd":"set","key":"level_with_imu","value":false)");
 	sends({ "lhsync", "Record every session", "##row" }, R"("cmd":"set","key":"record_sessions","value":true)");
+	check(!service.Got(R"("cmd":"record")"), "which starts recordings by itself");
+	std::string recording = Aligned;
+	recording.replace(recording.find(R"("record_sessions":false)"), 23, R"("record_sessions":true)");
+	service.Send(recording);
+	until([] { return false; }, 0.3);
+	sends({ "lhsync", "Record every session", "##row" }, R"("cmd":"set","key":"record_sessions","value":false)");
+	check(until([&] { return service.Got(R"("cmd":"record","on":false)"); }, 3), "and ends the running recording when switched off");
+	service.Send(Aligned);
+	until([] { return false; }, 0.3);
 	check(click({ "lhsync", "##hosts" }), "there is an address box");
 	io.AddKeyEvent(ImGuiKey_End, true);
 	frame();
@@ -260,6 +282,20 @@ int main(int argc, char** argv)
 	service.Send(Aligned);
 	until([] { return false; }, 0.3);
 	sends({ "lhsync", "Save" }, R"("cmd":"set","key":"hosts","value":["192.168.1.50","192.168.1.51"])");
+	// LHSync hasn't taken it: what was typed can be sent again, with more than fits a small buffer.
+	service.Send(Aligned);
+	until([] { return false; }, 3.3);
+	check(click({ "lhsync", "##hosts" }), "the address box is still there");
+	io.AddKeyEvent(ImGuiKey_End, true);
+	frame();
+	io.AddKeyEvent(ImGuiKey_End, false);
+	std::string many, sent;
+	for (int i = 100; i < 140; ++i) { many += "\t192.168.1." + std::to_string(i); sent += ",\"192.168.1." + std::to_string(i) + "\""; }
+	std::replace(many.begin(), many.end(), '\t', ' ');
+	io.AddInputCharactersUTF8(many.c_str());
+	until([] { return false; }, 0.5);
+	service.Send(Aligned);
+	sends({ "lhsync", "Save" }, (R"("value":["192.168.1.50","192.168.1.51")" + sent + "]").c_str());
 	check(click({ "lhsync", "Reset room" }), "there is a reset button");
 	check(!service.Got("reset_room"), "resetting the room asks first");
 	picture("reset");
@@ -275,6 +311,17 @@ int main(int argc, char** argv)
 	service.Send(Finding);
 	until([] { return false; }, 0.3);
 	picture("finding");
+	service.Send(R"({"type":"status","t":23,"state":"no_hmd","warnings":["other_headset","part_old"],"headset":{"part":"2.0.0","ships":"2.0.1","updatable":true,"update":"update failed: no network"},"settings":{"hosts":[]}})");
+	until([] { return false; }, 0.3);
+	picture("other-headset");
+	check(!click({ "lhsync", "Update" }), "another headset can't be updated by mistake");
+	const auto realigns = [&] { std::lock_guard l(service.mutex); return std::count_if(service.lines.begin(), service.lines.end(), [](const auto& line) { return line.find("realign") != std::string::npos; }); };
+	const auto before = realigns();
+	click({ "lhsync", "Realign" });
+	until([] { return false; }, 0.3);
+	check(realigns() == before, "nor its alignment be forgotten");
+	service.Send(Finding);
+	until([] { return false; }, 0.3);
 	sends({ "lhsync", "Update" }, R"("cmd":"update_headset")");
 	for (auto [lang, name] : { std::pair{ loc::Lang::Japanese, "ja" }, { loc::Lang::Chinese, "zh" }, { loc::Lang::Korean, "ko" } })
 	{

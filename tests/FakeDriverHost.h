@@ -138,6 +138,7 @@ namespace qlhs
 	void Cleanup() { }
 	void RunFrame() { }
 	void HeadsetObserved(const std::string&, bool) { }
+	void ObserveStation(uint32_t, const vr::DriverPose_t&) { }
 	CameraState State() { return { true, false, false, owner == alignment::Owner::Camera, alignment::CameraAvailability::Available }; }
 	// When cameras own the poses, moves everything up 10 m, which nothing else here does.
 	alignment::Owner Pose(uint32_t, vr::DriverPose_t& pose)
