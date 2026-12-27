@@ -72,15 +72,21 @@ Without a head tracker, use the no-tracker calibration offered by SpaceSync; it 
 ## Camera setup and migration
 
 The embedded PC engine matches **QuestLHSync 1.28**, commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`.
-QuestLHSync is archived; its successor is [LHSync](https://github.com/LHSync/LHSync). SpaceSwitch still uses the 1.28 engine, and LHSync's 2.x headset parts have not been tested with it.
+QuestLHSync is archived; its successor is [LHSync](https://github.com/LHSync/LHSync). SpaceSwitch still uses the 1.28 engine. LHSync's headset parts replace QuestLHSync's modules. A Steam Frame, now on LHSync's 2.0.1 headset part, is the only headset I have tested SpaceSwitch's cameras with.
 
-Get the matching **headset module** from [QuestLHSync's releases](https://github.com/CreoleVR/QuestLHSync/releases): the Magisk module for a rooted supported Quest, or the Steam Frame package/service. Galaxy XR uses [stearnsbq's headset module](https://github.com/stearnsbq/questlhsync-galaxy-xr), as linked by QuestLHSync. Follow the module's headset installation instructions. The module runs on the headset and remains necessary; this installer supplies only the merged Windows side. Use the same local network and switch on a lighthouse tracker or controller so SteamVR exposes base stations.
+Cameras need a **headset module**, which depends on the headset:
+
+- **Steam Frame:** LHSync's headset part, 2.0.1 or later. Run its [install script](https://github.com/LHSync/LHSync#steam-frame-install-script) in the headset's terminal; it replaces QuestLHSync's. Avoid 2.0.0, which can leave out one of the two upper cameras. On SteamOS 20261201, QuestLHSync's 1.28 package gets the same image from both upper cameras while an Arcturus Vision camera is plugged in, and rarely aligns; 2.0.1 corrects this.
+- **Quest Pro, 3 or 3S, rooted:** `LHSync-quest.zip` from [LHSync's releases](https://github.com/LHSync/LHSync/releases), installed in Magisk. It should work with the 1.28 engine, but is untested with SpaceSwitch.
+- **Galaxy XR:** [stearnsbq's headset module](https://github.com/stearnsbq/questlhsync-galaxy-xr), as linked by QuestLHSync. Also untested with SpaceSwitch.
+
+**Install only LHSync's headset part, not its PC app**, which stops SpaceSwitch from aligning (see below). Follow the module's headset installation instructions. The module runs on the headset and remains necessary; this installer supplies only the merged Windows side. Use the same local network and switch on a lighthouse tracker or controller so SteamVR exposes base stations.
 
 Close SteamVR and run the SpaceSwitch installer. Accept its offer to unregister the standalone PC driver at `%LOCALAPPDATA%\QuestLHSync\questlhsync`. Declining keeps that driver registered: a registered valid standalone prevents the built-in camera engine from starting even if SteamVR does not load it; a loaded standalone owns alignment and both internal engines leave poses alone. The UI warns about this on every tab. Do not install the separate Windows QuestLHSync driver/dashboard alongside this build.
 
 The same goes for **LHSync** on the PC: while its driver is registered the built-in cameras do not start, and once it loads SpaceSwitch leaves all poses alone. The SpaceSwitch installer does not unregister it. To use the built-in cameras, close SteamVR and uninstall LHSync from Windows Settings.
 
-**LHSync's headset parts replace QuestLHSync's**, and uninstalling LHSync on the PC does not bring the old one back. To return to the matching 1.28 module, remove LHSync's from the headset (Quest: the `lhsync` module in Magisk; Steam Frame: `sh ~/.local/share/lhsync/uninstall.sh`), then install QuestLHSync's again.
+**LHSync's headset parts replace QuestLHSync's**, and uninstalling LHSync on the PC does not bring the old one back. To return to QuestLHSync's 1.28 module, remove LHSync's from the headset (Quest: the `lhsync` module in Magisk; Steam Frame: `sh ~/.local/share/lhsync/uninstall.sh`), then install QuestLHSync's again.
 
 For a custom standalone driver location, close SteamVR and run the following with your actual SteamVR and driver paths:
 
