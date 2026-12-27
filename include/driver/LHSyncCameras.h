@@ -20,6 +20,7 @@ struct HeadsetStrings {
 };
 HeadsetFit FitHeadset(const HeadsetStrings&, bool anyHmd);
 
+// From SteamVR's settings. All but anyHmd are only used until LHSync has a settings file of its own.
 struct LHSyncSettings {
   std::vector<std::string> hosts;
   bool gravity = true, record = false, anyHmd = false;

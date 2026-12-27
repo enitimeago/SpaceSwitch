@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,8 @@
 
 #include "TrackingPreview.h"
 #include "CameraConfirmation.h"
+#include "LHSyncTab.h"
+#include "Brand.h"
 
 struct VRDevice
 {
@@ -65,6 +68,7 @@ private:
 	void RenderPreview();
 	void RenderLighthouse();
 	void RenderCamera();
+	bool RenderLHSync();
 	void RenderEdit(const Status& status);
 	void RenderSmoothing();
 	void RenderSettings();
@@ -78,6 +82,7 @@ private:
 	Tab tab_ = Tab::Calibration;
 	TrackingPreview preview_;
 	CameraConfirmation cameraConfirmation_;
+	std::unique_ptr<LHSyncTab> lhsync_ = std::make_unique<LHSyncTab>(BRAND_CAMERA_ENDPOINT);
 	bool closing_ = false;
 	bool overlayInput_ = false;
 	bool smoothingDirty_ = false;

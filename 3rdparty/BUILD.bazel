@@ -236,6 +236,28 @@ cc_library(
     ],
 )
 
+# The parts of LHSync's app that the overlay's Camera tab uses: the control client, the status and the texts.
+cc_library(
+    name = "lhsync_client",
+    srcs = [
+        "LHSync/app/control_client.cpp",
+        "LHSync/app/pages/command.cpp",
+        "LHSync/app/pages/model.cpp",
+    ],
+    hdrs = [
+        "LHSync/app/control_client.h",
+        "LHSync/app/pages/command.h",
+        "LHSync/app/pages/model.h",
+        "LHSync/app/pages/strings.h",
+    ],
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [
+        ":lhsync_core",
+        ":lhsync_platform",
+    ],
+)
+
 # The parts of LHSync's SteamVR host that only read devices, without its pose and input hooks.
 cc_library(
     name = "lhsync_steamvr_devices",

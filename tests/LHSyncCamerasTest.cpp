@@ -4,6 +4,7 @@
 // the devices move, in real time. How the engine shares the poses with Lighthouse calibration is up to the adapter:
 // see CameraAdapterTest.
 #include "LHSyncCameras.h"
+#include "core/engine/settings.h"
 #include "core/link/protocol.h"
 #include "core/util/files.h"
 #include "platform/clock.h"
@@ -100,6 +101,32 @@ struct Session {
   }
   bool Connected() { return cameras->State().connecting; }
 };
+
+TEST_CASE("SteamVR's settings are only for the first start, and LHSync stays on") {
+  Session s("settings", Frame);
+  lhsync::Settings saved;
+  REQUIRE(lhsync::LoadSettings(s.dir, saved, nullptr));
+  CHECK(saved.hosts == std::vector<std::string>{"192.0.2.1"});
+  CHECK(!saved.level_with_imu);
+  s.cameras->Shutdown();
+
+  saved.hosts = {"192.0.2.2"};
+  saved.level_with_imu = true;
+  saved.enabled = saved.hide_unplaced = false;
+  REQUIRE(lhsync::SaveSettings(s.dir, saved, nullptr));
+  lhsync::ServiceOptions options;
+  options.data_dir = s.dir;
+  options.endpoint_name = "SpaceSwitchCamerasTest-again-" + std::to_string(lhsync::platform::CurrentPid());
+  options.openhouse_room = options.builtin_imu = false;
+  LHSyncCameras again(s.props, [] { return true; }, [](const std::string&) {});
+  REQUIRE(again.Run(options, {{"192.0.2.1"}, false, true, false}, nullptr));
+  REQUIRE(lhsync::LoadSettings(s.dir, saved, nullptr));
+  CHECK(saved.hosts == std::vector<std::string>{"192.0.2.2"});
+  CHECK(saved.level_with_imu);
+  CHECK(!saved.record_sessions);
+  CHECK(saved.enabled);
+  CHECK(saved.hide_unplaced);
+}
 
 Quat Conj(Quat q) { return {q.w, -q.x, -q.y, -q.z}; }
 V3 Turn(const Quat& q, V3 v) { return ToM3(q) * v; }

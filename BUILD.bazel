@@ -122,6 +122,23 @@ cc_library(
     ],
 )
 
+# The Camera tab for LHSync. Theme.cpp and Localization.cpp come from whatever links it.
+cc_library(
+    name = "lhsync_tab",
+    srcs = ["src/overlay/LHSyncTab.cpp"],
+    copts = CXX20 + ["/utf-8"],
+    local_defines = [
+        "NOMINMAX",
+        "WIN32_LEAN_AND_MEAN",
+    ],
+    # Not passed on: LHSync's root, an include folder, has a file VERSION, which would stand in for <version>.
+    implementation_deps = ["//3rdparty:lhsync_client"],
+    deps = [
+        ":overlay_headers",
+        "//3rdparty:imgui",
+    ],
+)
+
 cc_binary(
     name = "SpaceSwitch",
     srcs = [
@@ -180,6 +197,7 @@ cc_binary(
         ":calibration_solver",
         ":build_stamp",
         ":imgui_impl_openvr",
+        ":lhsync_tab",
         ":overlay_headers",
         ":profile_store",
         "//3rdparty:eigen",
@@ -525,6 +543,25 @@ cc_test(
     ],
     copts = CXX20 + ["/utf-8"],
     deps = [":overlay_headers"],
+)
+
+# The LHSync Camera tab's pages and commands, against a fake service on a private pipe. With a folder as its
+# argument it also saves pictures of the pages there.
+cc_test(
+    name = "lhsync_tab_test",
+    srcs = [
+        "src/overlay/EmbeddedFiles.cpp",
+        "src/overlay/Localization.cpp",
+        "src/overlay/Theme.cpp",
+        "tests/LHSyncTabTest.cpp",
+    ],
+    copts = CXX20 + ["/utf-8"],
+    deps = [
+        ":lhsync_tab",
+        ":overlay_headers",
+        "//3rdparty:imgui",
+        "//3rdparty:lhsync_client",
+    ],
 )
 
 # IPCClient against fake drivers on a private pipe (safe while SteamVR runs).

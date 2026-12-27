@@ -58,6 +58,9 @@ git subtree pull --prefix=3rdparty/LHSync https://github.com/LHSync/LHSync <rele
 - `bazelisk test //3rdparty/...` runs its unit tests. For its simulated sessions, build `//3rdparty:lhsync_sim` and
   `//3rdparty:lhsync_replay`, and give them to `3rdparty/LHSync/tools/run_scenarios.py` with `--sim` and `--replay`.
   It takes about five minutes and must report 0 differences.
+- `src/overlay/LHSyncTab.cpp` follows its `app/pages/{status,details,settings}_page.cpp`, and uses its control client,
+  status model and texts. New texts need translating in `Localization.cpp`; `//:lhsync_tab_test` finds those of the
+  status and details pages.
 - `src/driver/LHSyncCameras.cpp` does what its `hosts/steamvr/steamvr_host.cpp` does in `OnPose`, and relies on
   `Host::Apply` getting `hide_unplaced` only while linked. Compare both. `//:lhsync_cameras_test` runs a simulated
   session through it.

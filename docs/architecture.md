@@ -23,8 +23,9 @@ still differs:
 Update this list as the restructure lands.
 
 - The UI still shows cameras as a tab beside Calibration.
-- The Camera tab only reads QuestLHSync's shared memory, so it shows nothing while LHSync runs. LHSync's
-  status is on its control pipe (`BRAND_CAMERA_ENDPOINT`). QuestLHSync goes once LHSync has proved itself.
+- There are two Camera tabs until QuestLHSync goes, once LHSync has proved itself. `UserInterface::RenderCamera`
+  reads QuestLHSync's shared memory. `LHSyncTab` is a client of LHSync's control pipe (`BRAND_CAMERA_ENDPOINT`),
+  is shown while LHSync answers there, and shares nothing with the other.
 
 ## Invariants
 

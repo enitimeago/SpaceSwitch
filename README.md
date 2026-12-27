@@ -114,13 +114,13 @@ Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, e
 
 ### Trying the LHSync engine
 
-LHSync's engine is built in as well, but off by default: it has only been tested in simulation, not in a headset. To try it, close SteamVR and add this to `steamvr.vrsettings`, or add the key if the section is already there:
+LHSync's engine is built in as well, but off by default: I have only tried it briefly, with a Steam Frame. To try it, close SteamVR and add this to `steamvr.vrsettings`, or add the key if the section is already there:
 
 ```json
 "driver_spaceswitch": { "cameraEngine": "lhsync" }
 ```
 
-`questlhsync`, or removing the key, goes back. The Camera tab stays empty with it for now. Its log is `%LOCALAPPDATA%\SpaceSwitch\LHSync\lhsync.log`, and `spaceswitch_driver.log` says which engine started. It learns the alignment from scratch in that folder, and leaves QuestLHSync's learned state alone. `enable`, `host`, `anyHmd`, `record` and `gravity` above apply to it too; `headset` and `steadyStations` don't. It can't read Galaxy XR's calibration.
+`questlhsync`, or removing the key, goes back. The Camera tab then shows LHSync's Status, Details and Settings pages. Its log is `%LOCALAPPDATA%\SpaceSwitch\LHSync\lhsync.log`, and `spaceswitch_driver.log` says which engine started. It learns the alignment from scratch in that folder, and leaves QuestLHSync's learned state alone. Of the settings above, `enable` and `anyHmd` apply to it too. It copies `host`, `record` and `gravity` when it first starts; after that, change them in the Camera tab. `headset` and `steadyStations` don't apply. It can't read Galaxy XR's calibration.
 
 ### Switching headsets
 

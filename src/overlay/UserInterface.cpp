@@ -302,6 +302,7 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 		ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
 
 	WindowAction action = WindowAction::None;
+	lhsync_->Poll(DriverConnected());
 
 	if (ImGui::Begin("SpaceSwitch", nullptr, flags))
 	{
@@ -383,7 +384,7 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 				RenderSettings();
 				break;
 			case Tab::Camera:
-				RenderCamera();
+				if (!RenderLHSync()) RenderCamera();
 				break;
 			}
 
@@ -909,6 +910,25 @@ static const StationImages& GetStationImages()
 	return images;
 }
 
+// False if LHSync isn't the camera engine in use. RenderCamera has the messages for a driver that can't use any.
+bool UserInterface::RenderLHSync()
+{
+	using alignment::CameraAvailability;
+	using alignment::Reason;
+	const auto& driver = CalCtx.driverStatus;
+	if (!lhsync_->InUse() || (DriverConnected() && (driver.reason == Reason::UpstreamSpaceSync || driver.reason == Reason::StandaloneQuestLHSync)))
+		return false;
+	const float w = PageDesignWidth();
+	const auto cameras = DriverConnected() ? driver.cameras : CameraAvailability::Available;
+	// LHSync is told of no headset then, so it can't say why.
+	if (cameras == CameraAvailability::RestartRequired || cameras == CameraAvailability::WiredHeadset || cameras == CameraAvailability::UnsupportedHeadset)
+		TextWrapped(F.regular, 13.0f, cameras == CameraAvailability::RestartRequired ? P.danger : P.textMuted, w, alignment::CameraHelp(cameras));
+	else
+		lhsync_->Render(w, DriverConnected() && CalCtx.alignmentMethod == alignment::Method::Lighthouse);
+	return true;
+}
+
+// The Camera tab of the QuestLHSync engine, also for a standalone QuestLHSync.
 void UserInterface::RenderCamera()
 {
 	static CameraStatus camera;

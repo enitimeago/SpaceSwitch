@@ -2,7 +2,9 @@
 #include "LHSyncCameras.h"
 #include "core/engine/settings.h"
 #include "core/rig/registry.h"
+#include "core/util/files.h"
 #include "core/util/modules.h"
+#include "core/util/strings.h"
 #include "core/util/version.h"
 #include "platform/clock.h"
 #include "platform/paths.h"
@@ -73,12 +75,17 @@ LHSyncCameras::LHSyncCameras(lhsync::DeviceProps& props, std::function<bool()> b
 
 bool LHSyncCameras::Run(const lhsync::ServiceOptions& options, const LHSyncSettings& settings, std::string* error) {
   anyHmd_ = settings.anyHmd;
-  // LHSync reads its settings from this file. SteamVR's settings are the ones to edit, so it is written every time.
+  // LHSync keeps its settings in this file, and the Camera tab changes them. SteamVR's are only for a first start.
   lhsync::Settings file;
-  file.hosts = settings.hosts;
-  file.level_with_imu = settings.gravity;
-  file.record_sessions = settings.record;
-  file.show_window_on_start = file.check_updates = false;
+  if (!lhsync::FileExists(lhsync::JoinPath(options.data_dir, "settings.json")) ||
+      !lhsync::LoadSettings(options.data_dir, file, nullptr)) {
+    file.hosts = settings.hosts;
+    file.level_with_imu = settings.gravity;
+    file.record_sessions = settings.record;
+  }
+  // Whether the cameras run is SpaceSwitch's choice, Apply relies on hide_unplaced, and the rest is for LHSync's app.
+  file.enabled = file.hide_unplaced = true;
+  file.show_window_on_start = file.check_updates = file.controller_relay = false;
   if (!lhsync::platform::CreateDirs(options.data_dir) || !lhsync::SaveSettings(options.data_dir, file, nullptr)) {
     if (error) *error = "can't write to " + options.data_dir;
     return false;
