@@ -47,7 +47,7 @@ against a live SteamVR installation.
 ## LHSync, its replacement
 
 `3rdparty/LHSync` is LHSync 2.0.1, commit `d00533f502a9e355bc1a3d543a3b2600c6fd1eb3`, unmodified. The driver
-includes it as a second camera engine, off by default (`docs/architecture.md`). To update it, from a clean tree:
+runs it as the camera engine by default (`docs/architecture.md`). To update it, from a clean tree:
 
 ```sh
 git subtree pull --prefix=3rdparty/LHSync https://github.com/LHSync/LHSync <release> --squash

@@ -700,7 +700,7 @@ static void TestLocks()
 static void TestEngineSetting()
 {
 	section("driver_spaceswitch.cameraEngine");
-	const struct { const char* setting; bool lhsync; } cases[] = { { "", false }, { "questlhsync", false }, { "lhsync", true }, { "LHSync", true }, { "typo", false } };
+	const struct { const char* setting; bool lhsync; } cases[] = { { "", true }, { "lhsync", true }, { "questlhsync", false }, { "QuestLHSync", false }, { "typo", true } };
 	for (const auto& c : cases)
 	{
 		engineSetting = c.setting;
@@ -744,7 +744,7 @@ int main(int argc, char** argv)
 	std::filesystem::current_path(fakeAppData); // the universe probe logs to the working directory
 
 	// The same rules hold whichever engine runs.
-	for (const char* setting : { "", "LHSync" })
+	for (const char* setting : { "", "QuestLHSync" })
 	{
 		std::printf("\n==== cameraEngine: \"%s\"\n", setting);
 		engineSetting = setting;

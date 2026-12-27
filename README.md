@@ -9,7 +9,7 @@ SpaceSwitch is an **experimental** SteamVR driver for switching between headsets
 headset keeps its own profile, with SpaceSync-style or QuestLHSync-style alignment supported for each profile.
 
 > [!WARNING]
-> **Alpha:** SpaceSwitch works on my setup (Quest Pro + Virtual Desktop + Tundra Tracker on the head / Steam Frame + Steam Link + QuestLHSync, four body trackers, two base stations). Other setups should theoretically work too, but I cannot reasonably test them all.
+> **Alpha:** SpaceSwitch works on my setup (Quest Pro + Virtual Desktop + Tundra Tracker on the head / Steam Frame + Steam Link + LHSync, four body trackers, two base stations). Other setups should theoretically work too, but I cannot reasonably test them all.
 >
 > **AI use disclaimer:** SpaceSwitch development is heavily AI-assisted.
 
@@ -54,10 +54,10 @@ Choose a method in each headset's profile. Older profiles default to **Automatic
 | Method | Behaviour |
 |---|---|
 | Automatic | Uses cameras when the headset module answers; otherwise uses the saved Lighthouse calibration. Camera ownership continues through Pause and a lost network link while it holds an alignment. |
-| Cameras | Uses only QuestLHSync's camera engine. Without a module it waits and leaves devices where SteamVR puts them; it never falls back to Lighthouse calibration. If cameras can't run at all, the overlay says why. |
+| Cameras | Uses only the camera engine. Without a module it waits and leaves devices where SteamVR puts them; it never falls back to Lighthouse calibration. If cameras can't run at all, the overlay says why. |
 | Lighthouse calibration | Uses only SpaceSync's head-tracker or no-tracker calibration. Camera pose corrections, gravity levelling and station averaging give way immediately. |
 
-The camera transform uses QuestLHSync's own maths. SpaceSync's smoothing, drift compensation and Stay Aligned do not process it. Only the current owner's base station steadiness mechanism runs.
+The camera transform uses the camera engine's own maths. SpaceSync's smoothing, drift compensation and Stay Aligned do not process it. Only the current owner's base station steadiness mechanism runs.
 
 Within the Lighthouse calibration method, a mounted head tracker can run in either of these modes:
 
@@ -71,14 +71,14 @@ Without a head tracker, use the no-tracker calibration offered by SpaceSync; it 
 
 ## Camera setup and migration
 
-The embedded PC engine matches **QuestLHSync 1.28**, commit `b0c251d6810a30ef6d47d71c51af66d62fbb55cd`.
-QuestLHSync is archived; its successor is [LHSync](https://github.com/LHSync/LHSync). SpaceSwitch still uses the 1.28 engine. LHSync's headset parts replace QuestLHSync's modules. A Steam Frame, now on LHSync's 2.0.1 headset part, is the only headset I have tested SpaceSwitch's cameras with.
+The embedded PC engine is **LHSync 2.0.1**, commit `d00533f502a9e355bc1a3d543a3b2600c6fd1eb3`.
+[LHSync](https://github.com/LHSync/LHSync) is the successor of QuestLHSync, which is archived. SpaceSwitch still includes the QuestLHSync 1.28 engine as a [fallback](#going-back-to-the-questlhsync-engine). LHSync's headset parts replace QuestLHSync's modules. A Steam Frame on LHSync's 2.0.1 headset part is the only headset I have tested SpaceSwitch's cameras with.
 
 Cameras need a **headset module**, which depends on the headset:
 
 - **Steam Frame:** LHSync's headset part, 2.0.1 or later. Run its [install script](https://github.com/LHSync/LHSync#steam-frame-install-script) in the headset's terminal; it replaces QuestLHSync's. Avoid 2.0.0, which can leave out one of the two upper cameras. On SteamOS 20261201, QuestLHSync's 1.28 package gets the same image from both upper cameras while an Arcturus Vision camera is plugged in, and rarely aligns; 2.0.1 corrects this.
-- **Quest Pro, 3 or 3S, rooted:** `LHSync-quest.zip` from [LHSync's releases](https://github.com/LHSync/LHSync/releases), installed in Magisk. It should work with the 1.28 engine, but is untested with SpaceSwitch.
-- **Galaxy XR:** [stearnsbq's headset module](https://github.com/stearnsbq/questlhsync-galaxy-xr), as linked by QuestLHSync. Also untested with SpaceSwitch.
+- **Quest Pro, 3 or 3S, rooted:** `LHSync-quest.zip` from [LHSync's releases](https://github.com/LHSync/LHSync/releases), installed in Magisk. Untested with SpaceSwitch.
+- **Galaxy XR:** [stearnsbq's headset module](https://github.com/stearnsbq/questlhsync-galaxy-xr), as linked by QuestLHSync. It needs the QuestLHSync engine, as LHSync doesn't support Galaxy XR. Also untested with SpaceSwitch.
 
 **Install only LHSync's headset part, not its PC app**, which stops SpaceSwitch from aligning (see below). Follow the module's headset installation instructions. The module runs on the headset and remains necessary; this installer supplies only the merged Windows side. Use the same local network and switch on a lighthouse tracker or controller so SteamVR exposes base stations.
 
@@ -94,13 +94,17 @@ For a custom standalone driver location, close SteamVR and run the following wit
 "C:\Program Files (x86)\Steam\steamapps\common\SteamVR\bin\win64\vrpathreg.exe" removedriver "%LOCALAPPDATA%\QuestLHSync\questlhsync"
 ```
 
-Repeat for any other registered copies. If you manually copied `questlhsync` into SteamVR's own `drivers` directory, move that driver directory out of the runtime too. Restart SteamVR after cleanup. **Keep `%LOCALAPPDATA%\QuestLHSync`**: the built-in engine reuses `stations.json`, `relations.json`, per-headset `headsets\<model>-<id>\state.json`, connection memory, logs and recordings. The SpaceSwitch installer and uninstaller never delete those files. Avoid a standalone uninstaller that removes learned state.
+Repeat for any other registered copies. If you manually copied `questlhsync` into SteamVR's own `drivers` directory, move that driver directory out of the runtime too. Restart SteamVR after cleanup. **Keep `%LOCALAPPDATA%\QuestLHSync`** if you may go back to the QuestLHSync engine: it reuses `stations.json`, `relations.json`, per-headset `headsets\<model>-<id>\state.json`, connection memory, logs and recordings. The SpaceSwitch installer and uninstaller never delete those files. Avoid a standalone uninstaller that removes learned state.
 
-The Camera tab shows acquisition, stations, timing and recent logs, and offers Pause/resume, recording and confirmed Force recalibrate. Force recalibrate discards learned camera alignment; it is not needed just to migrate.
+LHSync doesn't use what QuestLHSync learned, so the first alignment starts from scratch: move around and look at each base station. It took about two minutes for me. After that it starts from its saved alignment. If the headset's tracking space has changed since, trackers can be in the wrong place until the cameras find the new alignment.
+
+LHSync keeps its data and log (`lhsync.log`) in `%LOCALAPPDATA%\SpaceSwitch\LHSync`. The Camera tab shows its Status, Details and Settings pages. Realign discards the alignment it has learned for the headset.
 
 ### Camera settings
 
 Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, even though the PC driver is now named `spaceswitch`. Restart SteamVR after editing them.
+
+LHSync copies `host`, `record` and `gravity` when it first starts; after that, change them in the Camera tab. `headset` and `steadyStations` only apply to the QuestLHSync engine.
 
 | Key | Default | Meaning in this build |
 |---|---|---|
@@ -112,15 +116,15 @@ Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, e
 | `gravity` | `true` | Allow levelling from lighthouse device accelerometers while cameras own alignment. |
 | `steadyStations` | `true` | Allow averaging base station relationships while cameras own alignment. |
 
-### Trying the LHSync engine
+### Going back to the QuestLHSync engine
 
-LHSync's engine is built in as well, but off by default: I have only tried it briefly, with a Steam Frame. To try it, close SteamVR and add this to `steamvr.vrsettings`, or add the key if the section is already there:
+If LHSync doesn't work for you, close SteamVR and add this to `steamvr.vrsettings`, or add the key if the section is already there:
 
 ```json
-"driver_spaceswitch": { "cameraEngine": "lhsync" }
+"driver_spaceswitch": { "cameraEngine": "questlhsync" }
 ```
 
-`questlhsync`, or removing the key, goes back. The Camera tab then shows LHSync's Status, Details and Settings pages. Its log is `%LOCALAPPDATA%\SpaceSwitch\LHSync\lhsync.log`, and `spaceswitch_driver.log` says which engine started. It learns the alignment from scratch in that folder, and leaves QuestLHSync's learned state alone. Of the settings above, `enable` and `anyHmd` apply to it too. It copies `host`, `record` and `gravity` when it first starts; after that, change them in the Camera tab. `headset` and `steadyStations` don't apply. It can't read Galaxy XR's calibration.
+`lhsync`, or removing the key, returns to LHSync. `spaceswitch_driver.log` says which engine started. Each engine keeps its own learned alignment. LHSync's headset part should work with the QuestLHSync engine too: I have used 2.0.1 on a Steam Frame that way. The Camera tab then shows acquisition, stations, timing and recent logs, and offers Pause/resume, recording and Force recalibrate, which discards learned camera alignment.
 
 ### Switching headsets
 

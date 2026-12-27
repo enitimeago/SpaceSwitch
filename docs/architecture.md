@@ -11,10 +11,11 @@ still differs:
   - *Lighthouse calibration* derived from SpaceSync: vendored driver math under a SpaceSwitch-owned
     driver engine (`LighthouseEngine.{h,cpp}`), plus a SpaceSwitch-owned overlay calibration solver
     (`CalibrationSolver.{h,cpp}`) and pipeline. See `docs/upstream-porting.md`.
-  - *Cameras*: embedded QuestLHSync (`3rdparty/QuestLHSync`) behind `QuestLHSyncEmbedded.*`. See
-    `docs/questlhsync-updates.md`. LHSync (`3rdparty/LHSync`), its successor, can run in its place:
+  - *Cameras*: embedded LHSync (`3rdparty/LHSync`) behind the adapter in `QuestLHSyncEmbedded.*`.
     `LHSyncCameras.{h,cpp}` is the `lhsync::Host` its service runs in, on the poses the adapter hands it.
+    Its predecessor QuestLHSync (`3rdparty/QuestLHSync`) can still run in its place:
     `driver_spaceswitch.cameraEngine` picks one of the two when SteamVR starts (`CameraEngine`).
+    See `docs/questlhsync-updates.md`.
 - **Modes:** Automatic, Lighthouse calibration and Cameras. Internal types, protocol status and UI
   name modes by mechanism rather than upstream project names.
 

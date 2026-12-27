@@ -29,10 +29,10 @@ const CameraEngine& ChosenEngine() {
   char name[32] = "";
   auto error = vr::VRSettingsError_None;
   vr::VRSettings()->GetString("driver_spaceswitch", "cameraEngine", name, sizeof name, &error);
-  if (error != vr::VRSettingsError_None || !name[0] || !_stricmp(name, "questlhsync")) return questLHSync;
-  if (!_stricmp(name, "lhsync")) return LHSyncEngine();
-  LOG("Cameras: unknown driver_spaceswitch.cameraEngine '%s', using QuestLHSync", name);
-  return questLHSync;
+  if (error != vr::VRSettingsError_None || !name[0] || !_stricmp(name, "lhsync")) return LHSyncEngine();
+  if (!_stricmp(name, "questlhsync")) return questLHSync;
+  LOG("Cameras: unknown driver_spaceswitch.cameraEngine '%s', using LHSync", name);
+  return LHSyncEngine();
 }
 InitReason InspectDisk() {
   PWSTR local = nullptr;
