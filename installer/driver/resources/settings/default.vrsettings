@@ -1,0 +1,5 @@
+{
+	"driver_lhsync" : {
+		"enable" : true
+	}
+}

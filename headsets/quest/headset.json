@@ -1,0 +1,7 @@
+{ "id": "quest",
+  "models": [ { "name": "Quest Pro", "codenames": ["seacliff"], "hmd_names": ["questpro", "seacliff"] },
+              { "name": "Quest 3", "codenames": ["eureka"], "hmd_names": ["quest3", "eureka"] },
+              { "name": "Quest 3S", "codenames": ["panther"], "hmd_names": ["quest3s", "panther"] },
+              { "name": "Quest 2", "codenames": ["hollywood"], "hmd_names": ["quest2", "hollywood"] } ],
+  "build": { "toolchain": "android-arm64", "output": "LHSync-quest.zip" },
+  "install": { "method": "adb_root_module", "file": "LHSync-quest.zip", "module_id": "lhsync", "replaces": ["questlhsync"] } }

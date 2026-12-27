@@ -1,0 +1,33 @@
+{
+  "base_stations": [
+    {"config": {"serialNumber": 1}, "dynamic_states": [{"dynamic_state": {"sobChannel": 3}}]},
+    {"config": {"serialNumber": 2}, "dynamic_states": [{"dynamic_state": {"sobChannel": 0}}, {"dynamic_state": {"sobChannel": 7}}]},
+    {"config": {"serialNumber": 3}, "dynamic_states": [{"dynamic_state": {"sobChannel": 17}}]}
+  ],
+  "known_universes": [
+    {
+      "id": "100",
+      "base_stations": [
+        {"base_serial_number": 3, "target_pose": {"target_serial_number": 0, "pose": [0, 0, 0, 1, 0, 0, 4]}},
+        {"base_serial_number": 4, "target_pose": {"target_serial_number": 0, "pose": [0, 0, 0, 1, 0, 0, 5]}},
+        {"base_serial_number": 7, "target_pose": {"target_serial_number": 0, "pose": [0, 0, 0, 1, 0, 0, 6]}}
+      ],
+      "tilt": {"pitch": 0, "roll": 0}
+    },
+    {
+      "id": 200,
+      "base_stations": [
+        {"base_serial_number": 1, "target_pose": {"target_serial_number": 0, "pose": [0, 0, 0, 1, 1, 2, 3]}},
+        {"base_serial_number": 2, "target_pose": {"pose": [0, 0.7071067811865476, 0, 0.7071067811865476, 1, 0, 0]}},
+        {"base_serial_number": 6, "target_pose": {"target_serial_number": 5, "pose": [0, 0, 0, 1, 9, 9, 9]}}
+      ],
+      "tilt": {"pitch": 0.1, "roll": -0.05}
+    },
+    {
+      "id": "50",
+      "base_stations": [
+        {"base_serial_number": 8, "target_pose": {"target_serial_number": 0, "pose": [0, 0, 0, 1, 0, 0, 1]}}
+      ]
+    }
+  ]
+}

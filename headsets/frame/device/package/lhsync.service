@@ -1,0 +1,11 @@
+[Unit]
+Description=LHSync: the tracking cameras' view of the base stations, for SteamVR on a PC
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/share/lhsync/lhsyncd
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

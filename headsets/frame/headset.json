@@ -1,0 +1,6 @@
+{ "id": "frame",
+  "models": [ { "name": "Steam Frame", "codenames": [], "hmd_names": ["steamframe", "deckard"] } ],
+  "build": { "toolchain": "linux-arm64", "output": "LHSync-frame.tar.gz" },
+  "install": { "method": "ssh_script", "file": "LHSync-frame.tar.gz", "script": "LHSync-frame/install.sh",
+               "relay_key": "--relay-key-file",
+               "on_headset": ["LHSync-frame-installer.flatpak", "LHSync-frame-install.sh"] } }

@@ -1,0 +1,11 @@
+{
+  "version": "37.0.4",
+  "url": "https://dl.google.com/android/repository/platform-tools_r37.0.4-win.zip",
+  "sha256": "03970b47fa3fa4115287c1ed1a47226bbee4d7af467abf42b31ddcdbac02722a",
+  "files": {
+    "platform-tools/adb.exe": "adb.exe",
+    "platform-tools/AdbWinApi.dll": "AdbWinApi.dll",
+    "platform-tools/AdbWinUsbApi.dll": "AdbWinUsbApi.dll",
+    "platform-tools/NOTICE.txt": "NOTICE.txt"
+  }
+}

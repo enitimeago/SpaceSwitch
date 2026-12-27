@@ -1,0 +1,35 @@
+app-id: io.github.LHSync.LHSync.Installer
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: lhsync-installer
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # GitHub releases
+  - --share=network
+  # install.sh, uninstall.sh and lhsyncd --check run on the host (flatpak-spawn --host)
+  - --talk-name=org.freedesktop.Flatpak
+modules:
+  - name: lhsync-installer
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 lhsync_installer.py /app/share/lhsync-installer/installer/lhsync_installer.py
+      - install -Dm644 uninstall.sh /app/share/lhsync-installer/package/uninstall.sh
+      - mkdir -p /app/bin && ln -s ../share/lhsync-installer/installer/lhsync_installer.py /app/bin/lhsync-installer
+      - install -Dm644 ${FLATPAK_ID}.desktop /app/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm644 ${FLATPAK_ID}.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      - install -Dm644 ${FLATPAK_ID}.svg /app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+    sources:
+      - type: file
+        path: lhsync_installer.py
+      - type: file
+        path: ../package/uninstall.sh
+      - type: file
+        path: io.github.LHSync.LHSync.Installer.desktop
+      - type: file
+        path: io.github.LHSync.LHSync.Installer.metainfo.xml
+      - type: file
+        path: io.github.LHSync.LHSync.Installer.svg

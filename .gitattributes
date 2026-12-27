@@ -1,0 +1,33 @@
+* text=auto eol=lf
+
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.iss  text eol=crlf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.bmp  binary
+*.webp binary
+*.ttf  binary
+*.otf  binary
+*.woff binary
+*.woff2 binary
+*.zip  binary
+*.gz   binary
+*.tgz  binary
+*.7z   binary
+*.xz   binary
+*.dll  binary
+*.exe  binary
+*.lib  binary
+*.pdb  binary
+*.so   binary
+*.a    binary
+*.o    binary
+*.obj  binary
+*.apk  binary
+*.flatpak binary
+*.lhrec binary

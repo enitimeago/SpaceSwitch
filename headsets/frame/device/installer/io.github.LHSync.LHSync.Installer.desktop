@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LHSync Installer
+Comment=Install LHSync's headset service and SteamVR driver on the Steam Frame
+Exec=lhsync-installer
+Icon=io.github.LHSync.LHSync.Installer
+Terminal=false
+Categories=Utility;Settings;
+Keywords=SteamVR;Lighthouse;VR;Steam Frame;

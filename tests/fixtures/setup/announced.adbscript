@@ -1,0 +1,7 @@
+# fake_adb script: pattern TAB exit code TAB delay ms TAB output. Synthetic values.
+version	0	0	Android Debug Bridge version 1.0.41\nVersion 35.0.2-test\n
+kill-server	0	0
+start-server	0	0
+devices -l	0	0	List of devices attached\n\n
+mdns services	0	0	List of discovered mdns services\nadb-1WMHH000000001-Xy12Ab	_adb._tcp	192.168.1.20:5555\nadb-1WMHH000000002-Cd34Ef	_adb-tls-connect._tcp	192.168.1.21:37000\n
+connect *	1	0	failed to connect to 192.168.1.20:5555\n

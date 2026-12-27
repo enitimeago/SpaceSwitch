@@ -1,0 +1,36 @@
+# SteamVR host. lhsync_steamvr_host static library.
+if(NOT LHSYNC_BUILD_STEAMVR_HOST)
+  return()
+endif()
+
+file(GLOB_RECURSE _lhsync_steamvr_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/hosts/steamvr/*.cpp")
+list(FILTER _lhsync_steamvr_sources EXCLUDE REGEX "/hosts/steamvr/driver_main\\.cpp$")
+if(LHSYNC_LOCAL_DIR)
+  list(FILTER _lhsync_steamvr_sources EXCLUDE REGEX "/hosts/steamvr/local_sources_none\\.cpp$")
+  file(GLOB _lhsync_local_sources CONFIGURE_DEPENDS "${LHSYNC_LOCAL_DIR}/src/*.cpp")
+  list(APPEND _lhsync_steamvr_sources ${_lhsync_local_sources})
+endif()
+list(SORT _lhsync_steamvr_sources)
+add_library(lhsync_steamvr_host STATIC ${_lhsync_steamvr_sources})
+target_include_directories(lhsync_steamvr_host PUBLIC "${CMAKE_SOURCE_DIR}/third_party/openvr/headers")
+target_link_libraries(lhsync_steamvr_host PUBLIC lhsync_platform lhsync_util lhsync_gravity)
+if(LHSYNC_LOCAL_DIR)
+  target_include_directories(lhsync_steamvr_host PUBLIC "${LHSYNC_LOCAL_DIR}/src")
+endif()
+
+# driver_main.cpp as an object library: it compiles without lhsync_service's sources.
+add_library(lhsync_steamvr_driver_main OBJECT "${CMAKE_SOURCE_DIR}/hosts/steamvr/driver_main.cpp")
+target_include_directories(lhsync_steamvr_driver_main PRIVATE "${CMAKE_SOURCE_DIR}/third_party/openvr/headers")
+
+add_library(driver_lhsync MODULE $<TARGET_OBJECTS:lhsync_steamvr_driver_main>)
+target_link_libraries(driver_lhsync PRIVATE lhsync_steamvr_host lhsync_service)
+set_target_properties(driver_lhsync PROPERTIES PREFIX "")
+if(NOT WIN32)
+  set(_lhsync_exports "${CMAKE_SOURCE_DIR}/hosts/steamvr/exports.map")
+  target_link_options(driver_lhsync PRIVATE "-Wl,-z,nodelete" "-Wl,--version-script=${_lhsync_exports}"
+    "-Wl,--no-undefined" "-static-libstdc++" "-static-libgcc")
+  set_target_properties(driver_lhsync PROPERTIES LINK_DEPENDS "${_lhsync_exports}")
+endif()
+if(COMMAND lhsync_add_version_info)
+  lhsync_add_version_info(driver_lhsync DESCRIPTION "LHSync SteamVR driver")
+endif()
