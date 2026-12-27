@@ -1,0 +1,10 @@
+# Adds every tools/<name>/CMakeLists.txt.
+if(NOT LHSYNC_BUILD_TOOLS)
+  return()
+endif()
+file(GLOB _lhsync_tool_lists CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*/CMakeLists.txt")
+list(SORT _lhsync_tool_lists)
+foreach(_list IN LISTS _lhsync_tool_lists)
+  get_filename_component(_dir "${_list}" DIRECTORY)
+  add_subdirectory("${_dir}")
+endforeach()

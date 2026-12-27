@@ -1,0 +1,11 @@
+{"type":"status","t":12.0,"state":"aligned","future_field":{"nested":[1,2,{"x":null}]},"warnings":["level_none","code_from_a_later_version",7],
+ "hmd":{"model":"","streamer":"vrlink","refresh_hz":90},
+ "headset":{"model":"Quest 3","id":"6c0e41d2","address":"192.168.1.62","part":"2.0.3","extra":true,"candidates":"not an array"},
+ "link":{"state":"connected","camera_fps":"seventy-two","cameras_used":2,"head":"moving","error":"not an object"},
+ "lighthouse":"not an object",
+ "stations":[{"serial":"LHB-00000001","generation":1,"channel":0,"support":12,"seen_s":0.1,"distance_m":4.1,"azimuth_deg":12},"not a station",3],
+ "alignment":{"has":true,"t":[0.5],"median_deg":0.31,"since_s":3700,"quality":"good"},
+ "level":{"source":"imu","tilt_deg":1.5,"sd_deg":0.2},
+ "origin":{"poses_per_s":90,"offset_writes":4},
+ "settings":{"enabled":true,"new_setting":5},
+ "state_detail":"ignored"}

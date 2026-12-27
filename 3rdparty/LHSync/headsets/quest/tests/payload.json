@@ -1,0 +1,38 @@
+{
+  "Device": { "DeviceType": "Seacliff" },
+  "CameraCalibration": [
+    {
+      "Id": "0",
+      "ImageSize": [640, 480],
+      "SensorType": "OV7251",
+      "Shutter": { "Type": "Global" },
+      "DeviceFromCamera": [0.8660254037844387, 0, 0.5, -0.045,
+                           0, 1, 0, 0.012,
+                           -0.5, 0, 0.8660254037844387, -0.031,
+                           0, 0, 0, 1],
+      "Projection": { "Model": "Pinhole", "Coefficients": [272.5, 321.4, 238.9] },
+      "Distortion": { "Model": "Fisheye62", "Coefficients": [0.31, -0.12, 0.025, -0.002, 0.0001, 0.0, 0.0004, -0.0003] }
+    },
+    {
+      "Id": "1",
+      "ImageSize": [640, 480],
+      "SensorType": "OV7251",
+      "Shutter": { "Type": "Global" },
+      "DeviceFromCamera": [0.8660254037844387, 0, -0.5, 0.045,
+                           0, 1, 0, 0.012,
+                           0.5, 0, 0.8660254037844387, -0.031,
+                           0, 0, 0, 1],
+      "Projection": { "Model": "Pinhole", "Coefficients": [271.9, 318.7, 241.2] },
+      "Distortion": { "Model": "Fisheye62", "Coefficients": [0.30, -0.11, 0.024, -0.002, 0.0001, 0.0, -0.0002, 0.0005] }
+    },
+    {
+      "Id": "4",
+      "ImageSize": [1280, 960],
+      "SensorType": "RGB",
+      "Shutter": { "Type": "Rolling" },
+      "DeviceFromCamera": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      "Projection": { "Model": "Pinhole", "Coefficients": [600.0, 640.0, 480.0] },
+      "Distortion": { "Model": "Fisheye62", "Coefficients": [0, 0, 0, 0, 0, 0, 0, 0] }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.LHSync.LHSync.Installer</id>
+  <name>LHSync Installer</name>
+  <summary>Install LHSync on the Steam Frame</summary>
+  <developer id="io.github.creolevr">
+    <name>CreoleVR</name>
+  </developer>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Installs the Steam Frame part of LHSync from the latest GitHub release or from a LHSync-frame.tar.gz: lhsyncd as
+      a systemd user service, and the lhsync_frame driver registered with the headset's SteamVR. It runs the release's
+      own install.sh, uninstalls, and shows the result of the headset part's self-check.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.LHSync.LHSync.Installer.desktop</launchable>
+  <url type="homepage">https://github.com/LHSync/LHSync</url>
+  <url type="bugtracker">https://github.com/LHSync/LHSync/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

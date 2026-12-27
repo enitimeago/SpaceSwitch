@@ -1,0 +1,11 @@
+{
+  "known_universes": [
+    {"id": "900", "base_stations": [
+      {"base_serial_number": 9, "target_pose": {"pose": [0, 0, 0, 1, 0, 0, 1]}}
+    ]},
+    {"id": "10", "base_stations": [
+      {"base_serial_number": 1, "target_pose": {"pose": [0, 0, 0, 1, 0, 0, 1]}},
+      {"base_serial_number": 2, "target_pose": {"pose": [0, 0, 0, 1, 0, 0, 2]}}
+    ]}
+  ]
+}

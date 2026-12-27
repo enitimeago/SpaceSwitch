@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LHSync
+Comment=Lighthouse tracking for camera-tracked headsets
+Exec=lhsync
+Icon=lhsync
+Categories=Utility;
+Terminal=false

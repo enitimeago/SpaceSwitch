@@ -1,0 +1,7 @@
+# fake_adb script: pattern TAB exit code TAB delay ms TAB output. Synthetic values.
+version	0	0	Android Debug Bridge version 1.0.41\nVersion 35.0.2-test\n
+kill-server	0	0	
+start-server	0	0	
+devices -l	0	0	List of devices attached\n1WMHH000000001         device usb:1-1 product:seacliff model:Quest_Pro device:seacliff transport_id:1\n\n
+-s 1WMHH000000001 shell getprop ro.product.device	0	0	seacliff\n
+-s 1WMHH000000001 shell su -c id	1	0	Permission denied\n

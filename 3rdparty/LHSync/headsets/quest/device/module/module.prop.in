@@ -1,0 +1,6 @@
+id=lhsync
+name=LHSync
+version=v@VERSION@
+versionCode=@CODE@
+author=CreoleVR
+description=Serves the tracking cameras' view of the base stations' laser flashes to LHSync on the PC over the local network (TCP 47280, discovery UDP 47281). lhsight reads the cameras inside the sensors HAL with Frida while a PC is connected. No file on disk is patched.

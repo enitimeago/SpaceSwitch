@@ -1,0 +1,15 @@
+# fake_adb script: pattern TAB exit code TAB delay ms TAB output. Synthetic values.
+version	0	0	Android Debug Bridge version 1.0.41\nVersion 35.0.2-test\n
+kill-server	0	0	
+start-server	0	0	
+devices -l	0	0	List of devices attached\n1WMHH000000001         device usb:1-1 product:seacliff model:Quest_Pro device:seacliff transport_id:1\n\n
+-s 1WMHH000000001 shell getprop ro.product.device	0	0	seacliff\n
+-s 1WMHH000000001 shell su -c id	0	0	uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0\n
+-s * shell su -c 'cat /data/adb/modules_update/*	1	0	cat: /data/adb/modules_update: No such file or directory\n
+-s * shell su -c 'cat /data/adb/modules/lhsync/module.prop'	1	0	cat: No such file or directory\n
+-s * shell su -c 'cat /data/adb/modules/questlhsync/module.prop'	0	0	id=questlhsync\nname=QuestLHSync\nversion=v1.28\nversionCode=128\n
+-s * shell su -c 'magisk --install-module /sdcard/Download/LHSync-part.zip'	1	0	- Copying zip to temp directory\n! Unzip error\n! Installation failed\n
+-s * push *	0	0	LHSync-part.zip: 1 file pushed, 0 skipped.\n
+-s * shell rm -f /sdcard/Download/LHSync-part.zip	0	0	
+-s * shell su -c 'setsid sh /data/adb/modules_update/lhsync/service.sh </dev/null >/dev/null 2>&1 &'	0	0	
+-s * shell su -c 'pidof lhsyncd'	0	0	4321\n

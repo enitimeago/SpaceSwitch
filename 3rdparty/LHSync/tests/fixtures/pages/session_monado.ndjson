@@ -1,0 +1,5 @@
+{"type":"hello","protocol":1,"version":"2.0.0","pid":1234,"host":"monado","os":"linux","data_dir":"$XDG_DATA_HOME/LHSync"}
+{"type":"event","t":100.0,"code":"link.connected","text":"link.connected address=192.168.1.71 rtt_ms=4.0","fields":{}}
+{"type":"status","t":101.0,"state":"no_stations","warnings":["origin_offset_changed"],"headset":{"model":"Steam Frame","id":"0a1b2c3d","address":"192.168.1.71","part":"2.0.0"},"link":{"state":"connected","camera_fps":60,"cameras_used":2},"lighthouse":{"driver":"monado","settled":true,"stations_listed":1,"tracked_devices":1},"stations":[{"serial":"LHB-00000002","generation":2,"channel":3}],"origin":{"poses_per_s":90,"offset_writes":2},"settings":{"enabled":true,"level_with_imu":false,"record_sessions":true,"check_updates":false}}
+{"type":"event","t":102.5,"code":"stations.listed","text":"stations.listed count=1 source=monado","fields":{"count":"1"}}
+{"type":"reply","id":7,"ok":true,"error":""}

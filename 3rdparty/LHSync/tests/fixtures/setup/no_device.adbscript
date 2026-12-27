@@ -1,0 +1,5 @@
+# fake_adb script: pattern TAB exit code TAB delay ms TAB output. Synthetic values.
+version	0	0	Android Debug Bridge version 1.0.41\nVersion 35.0.2-test\n
+kill-server	0	0	
+start-server	0	0	
+devices -l	0	0	List of devices attached\n\n

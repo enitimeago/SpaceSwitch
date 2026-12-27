@@ -1,0 +1,5 @@
+#!/bin/sh
+# Entry point of LHSync-x86_64.AppImage: runs the app of the payload, the copy that the Modules tab installs, with the
+# arguments of the AppImage.
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/usr/share/lhsync/lhsync/bin/linux64/lhsync" "$@"
