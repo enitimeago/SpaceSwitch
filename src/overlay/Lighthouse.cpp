@@ -156,7 +156,7 @@ namespace lighthouse
 			return nullptr;
 		}
 
-		const char* Attempt(const Command& cmd)
+		const char* Attempt(const Command& cmd, bool& skipped)
 		{
 			const char* failure = nullptr;
 			try
@@ -187,6 +187,11 @@ namespace lighthouse
 									state == Power::Sleep ? "sleeping" : (state == Power::Standby ? "standby" : "awake"));
 							}
 						}
+					}
+					else if (cmd.automatic && !AutomaticPowerAllowed())
+					{
+						// Rechecked right before the write: connecting and retrying can take many seconds.
+						skipped = true;
 					}
 					else
 					{
@@ -227,10 +232,11 @@ namespace lighthouse
 			SetBusy(cmd.address, true, nullptr);
 			const char* what = cmd.mode < 0 ? "refresh" : (cmd.mode == (int)Power::Awake ? "wake" : (cmd.mode == (int)Power::Standby ? "standby" : "sleep"));
 			const char* failure = nullptr;
+			bool skipped = false;
 			for (int attempt = 0; attempt < 3; attempt++)
 			{
-				failure = Attempt(cmd);
-				if (!failure)
+				failure = Attempt(cmd, skipped);
+				if (!failure || skipped)
 					break;
 				Log("%012llx %s attempt %d failed: %s", (unsigned long long)cmd.address, what, attempt + 1, failure);
 				{
@@ -240,7 +246,13 @@ namespace lighthouse
 				}
 				std::this_thread::sleep_for(std::chrono::milliseconds(400));
 			}
-			Log("%012llx %s -> %s", (unsigned long long)cmd.address, what, failure ? failure : "ok");
+			if (skipped)
+			{
+				failure = nullptr; // Not an error, even if closing the connection failed afterwards.
+				Log("%012llx: automatic %s skipped before the write, SpaceSync may be using the basestations", (unsigned long long)cmd.address, what);
+			}
+			else
+				Log("%012llx %s -> %s", (unsigned long long)cmd.address, what, failure ? failure : "ok");
 			SetBusy(cmd.address, false, failure);
 		}
 
