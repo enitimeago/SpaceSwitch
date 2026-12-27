@@ -11,6 +11,7 @@
 #include "core/util/files.h"
 #include "platform/clock.h"
 #include "platform/process.h"
+#include "service/headset_registry.h"
 #include "third_party/doctest/doctest.h"
 #include "tools/fake_headset/fake_headset.h"
 #include "tools/sim/sim.h"
@@ -237,6 +238,128 @@ TEST_CASE("a Steam Frame left awake isn't used for a Quest Pro") {
   CHECK(!claimed);
   CHECK(!touched);
   CHECK(s.cameras->State().availability == alignment::CameraAvailability::Available);
+}
+
+// Blocked, LHSync's worker never calls Apply, so the test can, one tick at a time.
+struct ByHand : Session {
+  using List = std::vector<std::string>;
+  lhsync::Transform ours, theirs;
+  explicit ByHand(const std::string& name) : Session(name, QuestPro, "", -20) {  // -20: the warning is over at once
+    blocked = true;
+    props.devices[Tracker] = {vr::TrackedDeviceClass_GenericTracker, "lighthouse", "LHR-00000001", "Tracker", ""};
+    ours.active = theirs.active = true;
+    ours.t = {1, 0, 0};
+    theirs.t = {5, 0, 0};
+    Until(1, [] { return false; });
+    std::string bound;
+    REQUIRE(cameras->BoundHeadset(bound));
+    Answered("Quest Pro");
+    Tick(ours, true);
+    Tick(ours, true);
+    REQUIRE(Offset() == doctest::Approx(1));
+    REQUIRE(Host().Warnings().empty());
+    Tick(ours, false);
+  }
+  lhsync::Host& Host() { return (lhsync::Host&)*cameras; }  // a private base, which only this cast reaches
+  void Tick(const lhsync::Transform& x, bool linked) { Host().Apply(x, linked); }
+  std::string File() { return dir + "/headsets.json"; }
+  void Answered(const std::string& model) {
+    lhsync::HeadsetRegistry registry;
+    registry.Load(File(), nullptr);
+    lhsync::RegistryEntry entry;
+    entry.id = lhsync::DeviceId(model);
+    entry.model = model;
+    entry.address = model == "Quest Pro" ? "192.0.2.3" : "192.0.2.4";
+    entry.last_used = lhsync::platform::WallSeconds();
+    registry.Remember(entry);
+    REQUIRE(registry.Save());
+  }
+  void Unreadable() { std::filesystem::remove(File()); }
+  // How far the tracker is moved. 0 if it isn't.
+  double Offset() {
+    auto pose = MakePose({1, 1, 1}, {1, 0, 0, 0});
+    Align(Tracker, pose);
+    return Place(pose).x - 1;
+  }
+};
+
+TEST_CASE("another headset's alignment is never used, and stays protected") {
+  ByHand s("race");
+  // LHSync has loaded it, but hasn't reported the link yet.
+  s.Tick(s.theirs, false);
+  CHECK(s.Offset() == doctest::Approx(1));
+  s.Answered("Steam Frame");
+  s.Tick(s.theirs, true);
+  CHECK(s.Offset() == doctest::Approx(1));
+  s.Tick(s.theirs, true);
+  CHECK(s.Offset() == doctest::Approx(0));
+  CHECK(s.Host().Warnings() == ByHand::List{"other_alignment"});
+  s.Tick(s.theirs, false);
+  s.Tick(s.theirs, false);
+  CHECK(s.Offset() == doctest::Approx(0));
+  CHECK(s.Host().Warnings() == ByHand::List{"other_alignment"});
+  // The link is reported, but LHSync hasn't loaded its alignment yet.
+  s.Answered("Quest Pro");
+  s.Tick(s.theirs, true);
+  CHECK(s.Offset() == doctest::Approx(0));
+  s.Tick(s.ours, true);
+  CHECK(s.Offset() == doctest::Approx(1));
+  CHECK(s.Host().Warnings().empty());
+}
+
+TEST_CASE("a link that was too short to be reported") {
+  ByHand s("short");
+  SUBCASE("to another headset") {
+    s.Answered("Steam Frame");
+    SUBCASE("its alignment comes at once") {}
+    SUBCASE("ours is dropped first") { s.Tick({}, false); }
+    for (int i = 0; i < 3; ++i) {
+      s.Tick(s.theirs, false);
+      CHECK(s.Offset() == doctest::Approx(0));
+    }
+    CHECK(s.Host().Warnings() == ByHand::List{"other_alignment"});
+  }
+  SUBCASE("to ours, reported once") {
+    s.Answered("Quest Pro");
+    s.Tick(s.ours, true);
+    s.Tick(s.ours, false);
+    CHECK(s.Offset() == doctest::Approx(1));
+    CHECK(s.Host().Warnings().empty());
+  }
+  SUBCASE("there was none, and ours changes, as when SteamVR is recentered") {
+    s.ours.t = {2, 0, 0};
+    s.Tick(s.ours, false);
+    s.Tick(s.ours, false);
+    CHECK(s.Offset() == doctest::Approx(2));
+    CHECK(s.Host().Warnings().empty());
+  }
+}
+
+TEST_CASE("a headset that can't be told yet has to wait") {
+  ByHand s("unread");
+  s.Unreadable();
+  s.Tick(s.theirs, true);
+  CHECK(s.Offset() == doctest::Approx(1));
+  CHECK(!s.Connected());
+  CHECK(s.Host().Warnings() == ByHand::List{"other_alignment"});
+  SUBCASE("it is another one") {
+    s.Answered("Steam Frame");
+    s.Tick(s.theirs, true);
+    CHECK(s.Offset() == doctest::Approx(0));
+  }
+  SUBCASE("the link ends first") {
+    s.Tick(s.theirs, false);
+    s.Tick(s.theirs, false);
+    CHECK(s.Offset() == doctest::Approx(0));
+    CHECK(s.Host().Warnings() == ByHand::List{"other_alignment"});
+  }
+  SUBCASE("there is no telling") {
+    s.Until(1.2, [] { return false; });
+    s.Tick(s.ours, true);
+    CHECK(s.Offset() == doctest::Approx(1));
+    CHECK(s.cameras->State().holding);
+    CHECK(s.Host().Warnings().empty());
+  }
 }
 
 TEST_CASE("Virtual Desktop's Quest 3 can be any headset") {

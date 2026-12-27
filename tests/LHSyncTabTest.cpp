@@ -306,12 +306,30 @@ int main(int argc, char** argv)
 		check(click({ "Reset room" }, popups[0].Window->Name), "it has a reset button");
 		check(until([&] { return service.Got(R"("cmd":"reset_room")"); }, 3), "which resets the room");
 	}
+	// Another headset's alignment is loaded, and the warning about that headset is over.
+	const auto resets = [&] { std::lock_guard l(service.mutex); return std::count_if(service.lines.begin(), service.lines.end(), [](const auto& line) { return line.find("reset_room") != std::string::npos; }); };
+	const auto resetsBefore = resets();
+	const char* const otherAlignment = R"({"type":"status","t":22,"state":"searching","warnings":["other_alignment"],"settings":{"hosts":[]}})";
+	click({ "lhsync", "Reset room" });
+	check(popups.Size == 1, "the question is open again");
+	service.Send(otherAlignment);
+	until([] { return false; }, 0.3);
+	if (popups.Size == 1 && popups[0].Window)
+	{
+		const std::string window = popups[0].Window->Name;
+		click({ "Reset room" }, window.c_str());
+		until([] { return false; }, 0.3);
+		check(resets() == resetsBefore, "the open question can't reset another headset's alignment");
+		check(click({ "Cancel" }, window.c_str()), "it can be cancelled");
+	}
+	click({ "lhsync", "Reset room" });
+	check(popups.Size == 0, "nor can it be asked");
 
 	tab.Show(LHSyncTab::Page::Status);
 	service.Send(Finding);
 	until([] { return false; }, 0.3);
 	picture("finding");
-	service.Send(R"({"type":"status","t":23,"state":"no_hmd","warnings":["other_headset","part_old"],"headset":{"part":"2.0.0","ships":"2.0.1","updatable":true,"update":"update failed: no network"},"settings":{"hosts":[]}})");
+	service.Send(R"({"type":"status","t":23,"state":"no_hmd","warnings":["other_headset","other_alignment","part_old"],"headset":{"part":"2.0.0","ships":"2.0.1","updatable":true,"update":"update failed: no network"},"settings":{"hosts":[]}})");
 	until([] { return false; }, 0.3);
 	picture("other-headset");
 	check(!click({ "lhsync", "Update" }), "another headset can't be updated by mistake");
@@ -320,6 +338,14 @@ int main(int argc, char** argv)
 	click({ "lhsync", "Realign" });
 	until([] { return false; }, 0.3);
 	check(realigns() == before, "nor its alignment be forgotten");
+	service.Send(otherAlignment);
+	until([] { return false; }, 0.3);
+	click({ "lhsync", "Realign" });
+	until([] { return false; }, 0.3);
+	check(realigns() == before, "also once the warning is over");
+	service.Send(R"({"type":"status","t":24,"state":"searching","warnings":["other_alignment","part_old"],"headset":{"part":"2.0.0","ships":"2.0.1","updatable":true},"settings":{"hosts":[]}})");
+	until([] { return false; }, 0.3);
+	check(!click({ "lhsync", "Update" }), "nor can a headset be updated before it is known which one it is");
 	service.Send(Finding);
 	until([] { return false; }, 0.3);
 	sends({ "lhsync", "Update" }, R"("cmd":"update_headset")");

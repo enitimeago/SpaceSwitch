@@ -78,11 +78,14 @@ namespace
 	enum class Mark { Done, Working, Attention, Problem, Off };
 	struct State { std::string code; Mark mark; };
 
-	bool OtherHeadset(const pages::PageModel& m)
+	bool Warned(const pages::PageModel& m, const char* code)
 	{
 		const auto& warnings = m.status.warnings;
-		return std::find(warnings.begin(), warnings.end(), "other_headset") != warnings.end();
+		return std::find(warnings.begin(), warnings.end(), code) != warnings.end();
 	}
+	bool OtherHeadset(const pages::PageModel& m) { return Warned(m, "other_headset"); }
+	// Outlasts OtherHeadset. LHSync has another headset's alignment loaded, which Realign and Reset room would forget.
+	bool OtherAlignment(const pages::PageModel& m) { return Warned(m, "other_alignment"); }
 	State StateOf(const pages::PageModel& m)
 	{
 		const auto& s = m.status;
@@ -292,7 +295,7 @@ struct LHSyncTab::Impl
 		const auto& s = model.status;
 		const State state = StateOf(model);
 		const bool live = model.Live(), paused = s.state == "paused" || s.paused;
-		const bool ours = live && !OtherHeadset(model); // or Realign would forget the other headset's alignment
+		const bool ours = live && !OtherAlignment(model);
 		{
 			const ImVec2 p = ImGui::GetCursorScreenPos();
 			Draw(ImGui::GetWindowDrawList(), state.mark, ImVec2(p.x + px(22), p.y + px(24)));
@@ -313,7 +316,7 @@ struct LHSyncTab::Impl
 		{
 			if (code == "part_old")
 			{
-				if (OtherHeadset(model)) continue; // not the one to update
+				if (OtherAlignment(model)) continue; // not the one to update
 				std::vector<Action> update;
 				if (s.part_updatable) update.push_back({ T("warning.part_old.button"), [&] { Send(Command::UpdateHeadset); } });
 				Bar(T("warning.part_old.text", { { "a", OrNone(s.part_version) }, { "b", OrNone(s.part_ships) } }), update);
@@ -327,7 +330,7 @@ struct LHSyncTab::Impl
 			: T("value.headset", { { "model", OrNone(s.headset_model) }, { "address", OrNone(s.headset_address) } }));
 		Row(Picture::Camera, T("row.cameras"), Number(s.camera_fps, 0, "value.camera_fps"));
 		Stations();
-		Row(Picture::Alignment, T("row.alignment"), !Has(s.since_s) || OtherHeadset(model) ? None
+		Row(Picture::Alignment, T("row.alignment"), !Has(s.since_s) || OtherAlignment(model) ? None
 			: T(s.has_alignment ? "value.aligned_for" : "value.searching_for", { { "t", Duration(s.since_s) } }));
 		using Report = pages::PageModel::Report;
 		const Picture report = Picture::Report;
@@ -489,7 +492,7 @@ struct LHSyncTab::Impl
 
 		const std::string reset = T("button.reset_room");
 		SettingRow(T("setting.room"), T("dialog.reset_room.text"), ButtonsWidth({ { reset, {} } }), [&](float right, float middle) {
-			Buttons(right, middle, { { reset, [&] { ImGui::OpenPopup("###ResetRoom"); } } }, live);
+			Buttons(right, middle, { { reset, [&] { ImGui::OpenPopup("###ResetRoom"); } } }, live && !OtherAlignment(model));
 		});
 		ImGui::SetNextWindowSize(ImVec2(px(460), 0), ImGuiCond_Always);
 		if (ImGui::BeginPopupModal("###ResetRoom", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar))
@@ -500,7 +503,7 @@ struct LHSyncTab::Impl
 			VSpace(16);
 			ButtonOpts danger;
 			danger.kind = ButtonKind::Danger;
-			danger.enabled = live;
+			danger.enabled = live && !OtherAlignment(model);
 			if (Button(reset.c_str(), danger)) { Send(Command::ResetRoom); ImGui::CloseCurrentPopup(); }
 			ImGui::SameLine(0, px(Gap));
 			if (Button(T("button.cancel").c_str())) ImGui::CloseCurrentPopup();

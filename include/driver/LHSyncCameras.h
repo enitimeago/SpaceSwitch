@@ -69,7 +69,9 @@ private:
 
   void ReadHeadset();
   void StoreStation(uint32_t id, const vr::DriverPose_t& pose, lhsync::V3 p, const lhsync::Quat& q);
-  bool LinkedToOtherHeadset();
+  enum class Linked { Unknown, Ours, Other };
+  // since: when the link can have begun, in wall clock seconds. Unknown if LHSync has noted no link after that.
+  Linked LinkedHeadset(int64_t since);
 
   lhsync::DeviceProps& props_;
   std::function<bool()> blocked_;
@@ -88,9 +90,14 @@ private:
   // The last headset linked can be SteamVR's. Kept when the link ends, as LHSync keeps that headset's alignment. If
   // not, its alignment isn't used, and it gets no poses.
   std::atomic<bool> usable_{false};
-  // These four: only the worker, once running.
-  bool linked_ = false, otherHeadset_ = false;  // otherHeadset_: the last link was to one that can't be SteamVR's
-  double searchAgainAt_ = 0, otherHeadsetRetry_ = 60;
+  // These: only the worker, once running.
+  bool linked_ = false, identifying_ = false;  // identifying_: linked, but not known yet to which headset
+  // The last link was to a headset that can't be SteamVR's, or ended before that was known. LHSync keeps that
+  // headset's alignment loaded until the next link.
+  bool otherHeadset_ = false;
+  double identifyUntil_ = 0, searchAgainAt_ = 0, otherHeadsetRetry_ = 60;
+  int64_t unlinkedAt_ = 0;    // wall clock
+  lhsync::Transform latest_;  // from the last Apply
   std::string dataDir_;
   mutable std::mutex boundMutex_;
   std::string bound_, requiredModel_;

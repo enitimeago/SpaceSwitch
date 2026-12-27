@@ -11,6 +11,7 @@
 #include "service/headset_registry.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace qlhs {
 namespace {
@@ -18,8 +19,10 @@ using lhsync::DeviceKind;
 using lhsync::Quat;
 using lhsync::V3;
 using lhsync::platform::MonotonicSeconds;
+using lhsync::platform::WallSeconds;
 
 constexpr double HideFor = 20;        // s, as LHSync and QuestLHSync: then shown where SteamVR puts them
+constexpr double IdentifyFor = 1;     // s to find out which headset is linked, then it is used anyway
 constexpr unsigned ReadEvery = 45;    // frames, as lhsync::Devices
 
 Quat FromVr(const vr::HmdQuaternion_t& q) { return {q.w, q.x, q.y, q.z}; }
@@ -35,6 +38,11 @@ void RawPose(const vr::DriverPose_t& pose, V3& p, Quat& q) {
   p = Rotate(world, FromVr(pose.vecPosition) + Rotate(device, FromVr(pose.vecDriverFromHeadTranslation))) +
       FromVr(pose.vecWorldFromDriverTranslation);
   q = world * device * FromVr(pose.qDriverFromHeadRotation);
+}
+
+bool Same(const lhsync::Transform& a, const lhsync::Transform& b) {
+  return a.active == b.active && a.q.w == b.q.w && a.q.x == b.q.x && a.q.y == b.q.y && a.q.z == b.q.z &&
+    a.t.x == b.t.x && a.t.y == b.t.y && a.t.z == b.t.z;
 }
 
 void Move(const lhsync::Transform& x, vr::DriverPose_t& pose) {
@@ -245,43 +253,69 @@ void LHSyncCameras::Stop() {
 }
 
 std::vector<std::string> LHSyncCameras::Warnings() {
+  std::vector<std::string> warnings;
   // Goes on for the next search, in which the other headset usually answers again.
-  if (otherHeadset_ && MonotonicSeconds() < searchAgainAt_ + 10) return {"other_headset"};
-  return {};
+  if (otherHeadset_ && MonotonicSeconds() < searchAgainAt_ + 10) warnings.push_back("other_headset");
+  // Not shown. Until SteamVR's headset is linked, Realign and Reset room would forget the other one's alignment.
+  if (otherHeadset_ || identifying_) warnings.push_back("other_alignment");
+  return warnings;
 }
 
 // LHSync prefers a headset of SteamVR's model but takes any that answers, such as a Steam Frame left awake next to a
 // Quest Pro. A Host isn't told which one it is. LHSync puts it first in this file before it says it is linked.
-bool LHSyncCameras::LinkedToOtherHeadset() {
+LHSyncCameras::Linked LHSyncCameras::LinkedHeadset(int64_t since) {
   std::string required;
   {
     std::lock_guard<std::mutex> l(boundMutex_);
     required = requiredModel_;
   }
-  if (required.empty()) return false;
+  if (required.empty()) return Linked::Ours;
   lhsync::HeadsetRegistry registry;
   registry.Load(lhsync::JoinPath(dataDir_, "headsets.json"), nullptr);
-  // An older entry means the file couldn't be written, so there is no telling.
-  if (registry.entries().empty() || lhsync::platform::WallSeconds() - registry.entries()[0].last_used > 10) return false;
+  // LHSync may be replacing the file, as it does again on the first camera frame. An older entry means it couldn't.
+  if (registry.entries().empty() || registry.entries()[0].last_used < since) return Linked::Unknown;
   const std::string model = lhsync::ModelForHmd(Modules(), registry.entries()[0].model);
-  if (model.empty() || model == required) return false;
+  if (model.empty() || model == required) return Linked::Ours;
   log_("the cameras that answered are a " + model + "'s, but SteamVR's headset is a " + required + ": not used");
-  return true;
+  return Linked::Other;
 }
 
 // 20 times a second. hideUnplaced: linked to the headset module, as Run leaves that setting on.
 void LHSyncCameras::Apply(const lhsync::Transform& x, bool hideUnplaced) {
+  const auto previous = std::exchange(latest_, x);
   if (linked_ != hideUnplaced) {
     linked_ = hideUnplaced;
-    if (linked_) {
-      otherHeadset_ = LinkedToOtherHeadset();
-      searchAgainAt_ = MonotonicSeconds() + otherHeadsetRetry_;
-      usable_ = !otherHeadset_;
+    if (!linked_ && identifying_ && LinkedHeadset(WallSeconds() - 10) != Linked::Ours) {
+      otherHeadset_ = true;
+      usable_ = false;
     }
+    identifying_ = linked_;
+    identifyUntil_ = MonotonicSeconds() + IdentifyFor;
+    if (!linked_) unlinkedAt_ = WallSeconds();
+    // LHSync reports a link just before it loads that headset's alignment, so x can still be another one's.
+    if (linked_) return;
+  }
+  // A link can also come and go between two calls. LHSync notes the headset before it loads that one's alignment.
+  if (!linked_ && usable_ && !Same(x, previous) && LinkedHeadset(unlinkedAt_) == Linked::Other) {
+    otherHeadset_ = true;
+    searchAgainAt_ = MonotonicSeconds() + otherHeadsetRetry_;
+    usable_ = false;
+  }
+  if (identifying_) {
+    const auto linked = LinkedHeadset(WallSeconds() - 10);
+    if (linked == Linked::Unknown) {
+      if (MonotonicSeconds() < identifyUntil_) return;  // all stays as it was before the link
+      log_("can't tell which headset the cameras are on: used anyway");
+    }
+    identifying_ = false;
+    otherHeadset_ = linked == Linked::Other;
+    searchAgainAt_ = MonotonicSeconds() + otherHeadsetRetry_;
+    usable_ = !otherHeadset_;
   }
   const bool connected = linked_ && usable_;
   // LHSync has an alignment for a headset it knows as soon as that is linked, and keeps it after the link ends.
-  const auto alignment = usable_ ? x : lhsync::Transform();
+  // It can load another headset's just before it reports that link, so without a link a new one waits for the next call.
+  const auto alignment = !usable_ ? lhsync::Transform() : linked_ ? x : previous;
   // So that a pose, and whose it is, are decided on one state.
   std::lock_guard<std::recursive_mutex> l(mutex_);
   slot_.Write(alignment, connected);
