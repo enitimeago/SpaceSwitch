@@ -20,6 +20,20 @@ namespace {
 std::atomic<InitReason> reason{InitReason::Stopped};
 std::atomic<bool> started{false};
 std::atomic<bool> restartRequired{false};
+const CameraEngine questLHSync{"QuestLHSync", EngineInit, EngineCleanup, EngineRunFrame, EngineState, EngineMutex,
+  EngineApply, EngineEffectSettings, EngineSetEffects, EngineBoundHeadset};
+// Chosen once, before started is set.
+std::atomic<const CameraEngine*> activeEngine{&questLHSync};
+const CameraEngine& Engine() { return *activeEngine.load(); }
+const CameraEngine& ChosenEngine() {
+  char name[32] = "";
+  auto error = vr::VRSettingsError_None;
+  vr::VRSettings()->GetString("driver_spaceswitch", "cameraEngine", name, sizeof name, &error);
+  if (error != vr::VRSettingsError_None || !name[0] || !_stricmp(name, "questlhsync")) return questLHSync;
+  if (!_stricmp(name, "lhsync")) return LHSyncEngine();
+  LOG("Cameras: unknown driver_spaceswitch.cameraEngine '%s', using QuestLHSync", name);
+  return questLHSync;
+}
 InitReason InspectDisk() {
   PWSTR local = nullptr;
   if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return InitReason::Unreadable;
@@ -37,7 +51,7 @@ void HeadsetObserved(const std::string& serial, bool changed) {
  // a headset that drops out and comes back under the same serial gets its cameras back.
  if (!started || ExternalLoaded() || reason != InitReason::Running) return;
  std::string bound;
- bool looked = EngineBoundHeadset(bound);
+ bool looked = Engine().BoundHeadset(bound);
  if (!looked && changed)
   LOG("QuestLHSync embedded: headset identity changed before the camera engine looked at it; cameras stay available");
  switch (alignment::RestartVerdict(looked, bound, serial, changed, restartRequired.load())) {
@@ -75,7 +89,7 @@ CameraState State() {
  CameraState state;
  if (!started || why != InitReason::Running) { state.availability = NotRunning(why); return state; }
  if (restartRequired) { state.availability = CameraAvailability::RestartRequired; return state; }
- return EngineState();
+ return Engine().State();
 }
 void DisableEffects() { if (started) EngineEnabled(false); }
 void Init(vr::IVRDriverContext* ctx) {
@@ -101,36 +115,37 @@ void Init(vr::IVRDriverContext* ctx) {
     return;
   }
   if (ExternalLoaded()) return;
-  EngineInit(ctx);
+  activeEngine = &ChosenEngine();
+  Engine().Init(ctx);
   started = true;
   if (ExternalLoaded()) return;
-  LOG("QuestLHSync embedded: initialised");
+  LOG("%s embedded: initialised", Engine().name);
 }
 void Cleanup() {
   reason = InitReason::Stopped;
-  if (started) EngineCleanup();
+  if (started) Engine().Cleanup();
 }
 void RunFrame() {
   if (ExternalLoaded()) { DisableEffects(); return; }
-  if (started && reason == InitReason::Running) EngineRunFrame();
+  if (started && reason == InitReason::Running) Engine().RunFrame();
 }
 void EngineEnabled(bool on) {
-  std::lock_guard<std::recursive_mutex> l(EngineMutex());
-  const auto effects = EngineEffectSettings();
+  std::lock_guard<std::recursive_mutex> l(Engine().Mutex());
+  const auto effects = Engine().GetEffectSettings();
   const bool wanted = alignment::CameraEffectsEnabled(on, effects.off, CurrentOwner());
   externalFence.CommitIfRunning([&] {
-    EngineSetEffects(alignment::GravityEnabled(effects.gravity, effects.off), wanted && effects.steady);
+    Engine().SetEffects(alignment::GravityEnabled(effects.gravity, effects.off), wanted && effects.steady);
   });
 }
 // The whole camera pass for one pose, under the engine's lock, so its worker can't change the alignment halfway.
 // The result is written inside the fence, so not once another driver has loaded.
 static alignment::Owner EnginePose(uint32_t id, vr::DriverPose_t &p) {
-  std::lock_guard<std::recursive_mutex> l(EngineMutex());
+  std::lock_guard<std::recursive_mutex> l(Engine().Mutex());
   if (ExternalLoaded()) { EngineEnabled(false); return alignment::Owner::External; }
   if (RestartRequired()) return CurrentOwner();
   // Feed raw samples even while searching; only the owner may publish a changed pose.
   auto candidate = p;
-  bool changed = EngineApply(id, candidate);
+  bool changed = Engine().Apply(id, candidate);
   // Decided once: whoever owns this pose here still does once it is written, whatever loads after that.
   const auto owner = CurrentOwner();
   EngineEnabled(owner == alignment::Owner::Camera);

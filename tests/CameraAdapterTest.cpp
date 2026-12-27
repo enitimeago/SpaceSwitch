@@ -43,6 +43,7 @@ struct FakeEngine
 {
 	std::recursive_mutex mutex;
 	bool started = false, stopped = false;
+	bool isLHSync = false;                                        // which of the two engines was started
 	int frames = 0;
 	bool connecting = false, hiding = false, holding = false;     // what it claims the headset with
 	bool off = false, steady = true, gravitySetting = true;       // off: wired headset or shutdown
@@ -107,11 +108,18 @@ namespace qlhs
 	void EngineSetEffects(bool gravity, bool relations) noexcept { engine->gravity = gravity; engine->relations = relations; }
 	void EngineStopEffects() noexcept { EngineSetEffects(false, false); }
 	bool EngineBoundHeadset(std::string& serial) { serial = engine->bound; return engine->looked; }
+	const CameraEngine& LHSyncEngine()
+	{
+		static const CameraEngine lhsync{ "LHSync", [](vr::IVRDriverContext* c) { EngineInit(c); ::engine->isLHSync = true; }, EngineCleanup,
+			EngineRunFrame, EngineState, EngineMutex, EngineApply, EngineEffectSettings, EngineSetEffects, EngineBoundHeadset };
+		return lhsync;
+	}
 
 	static void Reset()
 	{
 		reason = InitReason::Stopped;
 		started = restartRequired = false;
+		activeEngine = &questLHSync;
 	}
 }
 namespace alignment
@@ -161,6 +169,8 @@ static vr::DriverPose_t MakePose()
 }
 static const vr::DriverPose_t In = MakePose();
 
+static std::string engineSetting; // driver_spaceswitch.cameraEngine of the sessions
+
 // One at a time: the arbiter's and the adapter's state is global.
 struct Session
 {
@@ -175,6 +185,7 @@ struct Session
 		engine->bound = steamvr.serial;
 		alignment::Reset();
 		steamvr.settings.cameras = cameras;
+		steamvr.settings.cameraEngine = engineSetting;
 		if (already) { beforeOurs = true; Load(*already); beforeOurs = false; }
 		fakeTicks += 1000000;
 		vr::CleanupDriverContext();
@@ -680,6 +691,18 @@ static void TestLocks()
 	expect(answered && asked.get() == Owner::Camera, "it gets an answer without that lock");
 }
 
+static void TestEngineSetting()
+{
+	section("driver_spaceswitch.cameraEngine");
+	const struct { const char* setting; bool lhsync; } cases[] = { { "", false }, { "questlhsync", false }, { "lhsync", true }, { "LHSync", true }, { "typo", false } };
+	for (const auto& c : cases)
+	{
+		engineSetting = c.setting;
+		Session s;
+		expect(engine->started && engine->isLHSync == c.lhsync, (std::string("\"") + c.setting + "\" starts " + (c.lhsync ? "LHSync" : "QuestLHSync")).c_str());
+	}
+}
+
 int main(int argc, char** argv)
 {
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -696,16 +719,23 @@ int main(int argc, char** argv)
 	std::ofstream(fakeAppData / "openvr/openvrpaths.vrpath") << "{\"runtime\":[\"" << (fakeAppData / "steamvr").generic_string() << "\"],\"external_drivers\":[]}";
 	std::filesystem::current_path(fakeAppData); // the universe probe logs to the working directory
 
-	TestOnePass();
-	TestNoPass();
-	TestTakeover();
-	TestBothOtherDrivers();
-	TestHandOff();
-	TestLog();
-	TestHeadsetsCamerasCannotUse();
-	TestHeadsetChange();
-	TestEffects();
-	TestLocks();
+	// The same rules hold whichever engine runs.
+	for (const char* setting : { "", "LHSync" })
+	{
+		std::printf("\n==== cameraEngine: \"%s\"\n", setting);
+		engineSetting = setting;
+		TestOnePass();
+		TestNoPass();
+		TestTakeover();
+		TestBothOtherDrivers();
+		TestHandOff();
+		TestLog();
+		TestHeadsetsCamerasCannotUse();
+		TestHeadsetChange();
+		TestEffects();
+		TestLocks();
+	}
+	TestEngineSetting();
 
 	std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
 	return failures ? 1 : 0;

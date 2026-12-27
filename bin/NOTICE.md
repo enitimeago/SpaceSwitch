@@ -83,3 +83,9 @@ code retains its MIT notice. The embedded patch is confined to QLHS_EMBEDDED bra
 its driver_main.cpp; engine sources and the shared status header are unchanged.
 See README.md for methods, migration, driver_questlhsync settings (including the adapter's
 enable switch) and headset-switching limits; docs/questlhsync-updates.md covers subtree updates.
+
+LHSync 2.0.1 by CreoleVR (https://github.com/LHSync/LHSync), QuestLHSync's successor, vendored
+unmodified at commit d00533f502a9e355bc1a3d543a3b2600c6fd1eb3, is included under the MIT license
+as a second camera engine, off by default. It includes room_shm.h from OpenHouse by YusufOzmen01
+(https://github.com/YusufOzmen01/openhouse), also under the MIT license. Both notices are in
+resources/LICENSES.

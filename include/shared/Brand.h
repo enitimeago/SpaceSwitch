@@ -30,6 +30,9 @@
 #define BRAND_DRIVER_LOG "spaceswitch_driver.log"
 #define BRAND_LOCK_FILE "spaceswitch_lock.txt"
 #define BRAND_UNIVERSE_LOG "spaceswitch_universe.log"
+// The LHSync camera engine's folder in BRAND_APPDATA_DIR, and its control pipe. A standalone LHSync has its own.
+#define BRAND_CAMERA_DIR "LHSync"
+#define BRAND_CAMERA_ENDPOINT "SpaceSwitchCameras"
 
 // Upstream SpaceSync, which SpaceSwitch reads from but never writes to.
 // Profiles are imported once from these keys, newest first, while ours does not exist yet.

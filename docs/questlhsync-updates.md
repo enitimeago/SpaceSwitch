@@ -46,9 +46,8 @@ against a live SteamVR installation.
 
 ## LHSync, its replacement
 
-`3rdparty/LHSync` is LHSync 2.0.1, commit `d00533f502a9e355bc1a3d543a3b2600c6fd1eb3`, unmodified. It builds and
-its tests run, but nothing in SpaceSwitch links it yet: the camera engine is still the one above. To update it,
-from a clean tree:
+`3rdparty/LHSync` is LHSync 2.0.1, commit `d00533f502a9e355bc1a3d543a3b2600c6fd1eb3`, unmodified. The driver
+includes it as a second camera engine, off by default (`docs/architecture.md`). To update it, from a clean tree:
 
 ```sh
 git subtree pull --prefix=3rdparty/LHSync https://github.com/LHSync/LHSync <release> --squash
@@ -59,3 +58,6 @@ git subtree pull --prefix=3rdparty/LHSync https://github.com/LHSync/LHSync <rele
 - `bazelisk test //3rdparty/...` runs its unit tests. For its simulated sessions, build `//3rdparty:lhsync_sim` and
   `//3rdparty:lhsync_replay`, and give them to `3rdparty/LHSync/tools/run_scenarios.py` with `--sim` and `--replay`.
   It takes about five minutes and must report 0 differences.
+- `src/driver/LHSyncCameras.cpp` does what its `hosts/steamvr/steamvr_host.cpp` does in `OnPose`, and relies on
+  `Host::Apply` getting `hide_unplaced` only while linked. Compare both. `//:lhsync_cameras_test` runs a simulated
+  session through it.

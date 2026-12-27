@@ -6,6 +6,12 @@ load("//bazel:lhsync.bzl", "lhsync_generated")
 
 package(default_visibility = ["//visibility:public"])
 
+# For //:lhsync_cameras_test.
+exports_files([
+    "LHSync/VERSION",
+    "LHSync/tests/rigs/frame_like.json",
+])
+
 # OpenVR::Driver (header only).
 cc_library(
     name = "openvr_driver",
@@ -132,8 +138,8 @@ cc_library(
     ]
 ]
 
-# LHSync (LHSync/), QuestLHSync's successor. Nothing in SpaceSwitch links it yet. The libraries, flags
-# and tests follow its CMakeLists.txt files; its app, SteamVR driver and headset parts aren't built.
+# LHSync (LHSync/), QuestLHSync's successor, behind //:lhsync_cameras. The libraries, flags and tests
+# follow its CMakeLists.txt files; its app, SteamVR driver and headset parts aren't built.
 LHSYNC_COPTS = [
     "/fp:precise",
     "/utf-8",
@@ -228,6 +234,26 @@ cc_library(
         ":lhsync_core",
         ":lhsync_platform",
     ],
+)
+
+# The parts of LHSync's SteamVR host that only read devices, without its pose and input hooks.
+cc_library(
+    name = "lhsync_steamvr_devices",
+    srcs = [
+        "LHSync/hosts/steamvr/devices.cpp",
+        "LHSync/hosts/steamvr/steamvr_stations.cpp",
+    ],
+    hdrs = [
+        "LHSync/hosts/steamvr/devices.h",
+        "LHSync/hosts/steamvr/openvr_sdk.h",
+        "LHSync/hosts/steamvr/seq_buffer.h",
+        "LHSync/hosts/steamvr/steamvr_stations.h",
+        "LHSync/hosts/steamvr/transform_slot.h",
+        "LHSync/third_party/openvr/headers/openvr_driver.h",
+    ],
+    copts = LHSYNC_COPTS,
+    local_defines = LHSYNC_DEFINES,
+    deps = [":lhsync_core"],
 )
 
 # Runs a recording through the engine; --gravity runs its accelerometer lines through the gravity filter.

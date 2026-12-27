@@ -1,6 +1,7 @@
 {
     "driver_spaceswitch": {
-        "loadPriority": 9999
+        "loadPriority": 9999,
+        "cameraEngine": "questlhsync"
     },
     "driver_questlhsync": {
         "enable": true,

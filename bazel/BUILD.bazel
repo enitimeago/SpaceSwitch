@@ -9,11 +9,14 @@ cc_binary(
     visibility = ["//3rdparty:__pkg__"],
 )
 
-# main of the lhsync_*_tests in //3rdparty.
+# main of the lhsync_*_tests, in LHSync's root.
 cc_library(
     name = "lhsync_test_main",
     testonly = True,
     srcs = ["lhsync_test_main.cpp"],
-    visibility = ["//3rdparty:__pkg__"],
+    visibility = [
+        "//:__pkg__",
+        "//3rdparty:__pkg__",
+    ],
     deps = ["//3rdparty:lhsync_doctest"],
 )

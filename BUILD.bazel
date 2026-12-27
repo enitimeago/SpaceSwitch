@@ -198,6 +198,23 @@ config_setting(
 
 # --- SteamVR driver ---
 
+# LHSync's service with SpaceSwitch as its host.
+cc_library(
+    name = "lhsync_cameras",
+    srcs = ["src/driver/LHSyncCameras.cpp"],
+    copts = CXX20,
+    local_defines = [
+        "NOMINMAX",
+        "WIN32_LEAN_AND_MEAN",
+    ],
+    deps = [
+        ":driver_headers",
+        "//3rdparty:lhsync_service",
+        "//3rdparty:lhsync_steamvr_devices",
+        "//3rdparty:openvr_driver",
+    ],
+)
+
 cc_binary(
     name = "driver_spaceswitch.dll",
     srcs = [
@@ -207,6 +224,7 @@ cc_binary(
         "src/driver/IPCServer.cpp",
         "src/driver/InterfaceHookInjector.cpp",
         "src/driver/KalmanFilter.cpp",
+        "src/driver/LHSyncEngine.cpp",
         "src/driver/LighthouseEngine.cpp",
         "src/driver/Logging.cpp",
         "src/driver/Main.cpp",
@@ -217,6 +235,7 @@ cc_binary(
     deps = [
         ":build_stamp",
         ":driver_headers",
+        ":lhsync_cameras",
         "//3rdparty:minhook",
         "//3rdparty:openvr_driver",
         "//3rdparty:questlhsync_engine",
@@ -361,6 +380,29 @@ cc_test(
         ":provider_source",
         "//3rdparty:openvr_driver",
         "//3rdparty:questlhsync_headers",
+    ],
+)
+
+# The LHSync camera engine with LHSync's real service, over a fake headset module on loopback.
+# Its main goes to LHSync's root for the simulated headset's calibration.
+cc_test(
+    name = "lhsync_cameras_test",
+    srcs = ["tests/LHSyncCamerasTest.cpp"],
+    copts = CXX20,
+    data = [
+        "//3rdparty:LHSync/VERSION",
+        "//3rdparty:LHSync/tests/rigs/frame_like.json",
+    ],
+    local_defines = [
+        "NOMINMAX",
+        "WIN32_LEAN_AND_MEAN",
+    ],
+    shard_count = 5,
+    deps = [
+        ":lhsync_cameras",
+        "//3rdparty:lhsync_sim_lib",
+        "//3rdparty:lhsync_test_fakes",
+        "//bazel:lhsync_test_main",
     ],
 )
 

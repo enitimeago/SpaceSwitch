@@ -112,6 +112,16 @@ Keep these optional keys in `steamvr.vrsettings` under `"driver_questlhsync"`, e
 | `gravity` | `true` | Allow levelling from lighthouse device accelerometers while cameras own alignment. |
 | `steadyStations` | `true` | Allow averaging base station relationships while cameras own alignment. |
 
+### Trying the LHSync engine
+
+LHSync's engine is built in as well, but off by default: it has only been tested in simulation, not in a headset. To try it, close SteamVR and add this to `steamvr.vrsettings`, or add the key if the section is already there:
+
+```json
+"driver_spaceswitch": { "cameraEngine": "lhsync" }
+```
+
+`questlhsync`, or removing the key, goes back. The Camera tab stays empty with it for now. Its log is `%LOCALAPPDATA%\SpaceSwitch\LHSync\lhsync.log`, and `spaceswitch_driver.log` says which engine started. It learns the alignment from scratch in that folder, and leaves QuestLHSync's learned state alone. `enable`, `host`, `anyHmd`, `record` and `gravity` above apply to it too; `headset` and `steadyStations` don't. It can't read Galaxy XR's calibration.
+
 ### Switching headsets
 
 Changing the same headset's method works live. Distinct SteamVR headset identities can switch saved calibrations live, including wired/streamed and A -> B -> A; an uncalibrated profile leaves devices alone. **Every physical camera-headset change requires a SteamVR restart**, including same-family or same-streamer changes, wired -> streamed, and returning to the first headset. After an observed identity change the camera engine stays off until restart; Automatic can use the new headset's calibration, while Cameras is unavailable. A physical swap hidden behind an identical SteamVR serial/model/tracking-system identity requires a restart even for Lighthouse calibration: the driver cannot detect it. Restarting SteamVR is the supported general headset-switching procedure.

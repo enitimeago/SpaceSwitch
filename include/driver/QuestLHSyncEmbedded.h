@@ -47,4 +47,21 @@ void EngineStopEffects() noexcept;
 // Implemented by the adapter, and called by the engine's worker too: turns the camera effects on if asked to and
 // cameras own the poses, off otherwise.
 void EngineEnabled(bool);
+// What the adapter needs of a camera engine, with the meaning of the function of that name above. QuestLHSync's is made
+// of those functions. The other one is LHSync's, its successor's (LHSyncEngine.cpp). Which one runs is
+// driver_spaceswitch.cameraEngine, read when SteamVR starts. EngineStopEffects isn't here, as it runs while a DLL is
+// loading: it is always QuestLHSync's, which does nothing if that engine wasn't started, and LHSync has no effects.
+struct CameraEngine {
+  const char* name;
+  void (*Init)(vr::IVRDriverContext*);
+  void (*Cleanup)();
+  void (*RunFrame)();
+  CameraState (*State)();
+  std::recursive_mutex& (*Mutex)();
+  bool (*Apply)(uint32_t, vr::DriverPose_t&);
+  EffectSettings (*GetEffectSettings)();
+  void (*SetEffects)(bool gravity, bool relations) noexcept;
+  bool (*BoundHeadset)(std::string& serial);
+};
+const CameraEngine& LHSyncEngine();
 }

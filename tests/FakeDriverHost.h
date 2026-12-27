@@ -152,6 +152,7 @@ namespace qlhs
 struct FakeSettings : vr::IVRSettings
 {
 	bool cameras = true; // driver_questlhsync.enable
+	std::string cameraEngine; // driver_spaceswitch.cameraEngine, "": not set
 	const char* GetSettingsErrorNameFromEnum(vr::EVRSettingsError) override { return ""; }
 	void SetBool(const char*, const char*, bool, vr::EVRSettingsError*) override { }
 	void SetInt32(const char*, const char*, int32_t, vr::EVRSettingsError*) override { }
@@ -165,7 +166,12 @@ struct FakeSettings : vr::IVRSettings
 	}
 	int32_t GetInt32(const char*, const char*, vr::EVRSettingsError*) override { return 0; }
 	float GetFloat(const char*, const char*, vr::EVRSettingsError*) override { return 0; }
-	void GetString(const char*, const char*, char*, uint32_t, vr::EVRSettingsError*) override { }
+	void GetString(const char* section, const char* key, char* value, uint32_t size, vr::EVRSettingsError* error) override
+	{
+		const bool known = !std::strcmp(section, "driver_spaceswitch") && !std::strcmp(key, "cameraEngine") && !cameraEngine.empty();
+		if (error) *error = known ? vr::VRSettingsError_None : vr::VRSettingsError_UnsetSettingHasNoDefault;
+		if (size) strcpy_s(value, size, known ? cameraEngine.c_str() : "");
+	}
 	void RemoveSection(const char*, vr::EVRSettingsError*) override { }
 	void RemoveKeyInSection(const char*, const char*, vr::EVRSettingsError*) override { }
 };
