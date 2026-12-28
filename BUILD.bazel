@@ -263,6 +263,14 @@ cc_binary(
 
 # --- Tests ---
 
+# The -uistats log lines, on made-up times.
+cc_test(
+    name = "ui_stats_test",
+    srcs = ["tests/UiStatsTest.cpp"],
+    copts = CXX20,
+    deps = [":overlay_headers"],
+)
+
 # The calibration solver on synthetic data, linking the same library as the overlay.
 cc_test(
     name = "calibration_solver_test",

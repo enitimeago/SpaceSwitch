@@ -8,6 +8,7 @@
 
 #include "VulkanUtils.h"
 
+#include <chrono>
 #include <ranges>
 
 #include <imgui.h>
@@ -753,13 +754,15 @@ auto VulkanRenderer::Render(ImDrawData* draw_data) -> void
     vk_result = vkQueueSubmit(render_target_->queue, 1, &submit_info, render_target_->fence);
     VK_VALIDATE_RESULT(vk_result);
 
+    const auto wait_start = std::chrono::steady_clock::now();
     vk_result = vkWaitForFences(vulkan_device_, 1, &render_target_->fence, VK_TRUE, UINT64_MAX);
     VK_VALIDATE_RESULT(vk_result);
+    gpu_wait_ns_ = std::chrono::nanoseconds(std::chrono::steady_clock::now() - wait_start).count();
 
     render_target_->layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 }
 
-auto VulkanRenderer::SubmitOverlay(VrOverlay*& overlay) -> void
+auto VulkanRenderer::SubmitOverlay(VrOverlay*& overlay) -> bool
 {
     vr::VRVulkanTextureData_t vulkanTexure =
     {
@@ -784,10 +787,12 @@ auto VulkanRenderer::SubmitOverlay(VrOverlay*& overlay) -> void
 
     try {
         overlay->SetTexture(vrTexture);
+        return true;
     }
     catch (std::exception& ex) {
         printf("Failed to set overlay texture\n%s\n\n", ex.what());
     }
+    return false;
 }
 
 auto VulkanRenderer::BlitToWindow(Vulkan_Window* window) -> void
@@ -928,10 +933,10 @@ auto VulkanRenderer::BlitToWindow(Vulkan_Window* window) -> void
     VK_VALIDATE_RESULT(vk_result);
 }
 
-auto VulkanRenderer::Present(Vulkan_Window* window)  -> void
+auto VulkanRenderer::Present(Vulkan_Window* window)  -> bool
 {
     if (should_rebuild_swapchain_ || window->is_minimized)
-        return;
+        return false;
 
     VkResult vk_result = {};
 
@@ -953,12 +958,13 @@ auto VulkanRenderer::Present(Vulkan_Window* window)  -> void
         should_rebuild_swapchain_ = true;
 
     if (vk_result == VK_ERROR_OUT_OF_DATE_KHR)
-        return;
+        return false;
 
     if (vk_result != VK_SUBOPTIMAL_KHR)
         VK_VALIDATE_RESULT(vk_result);
 
     window->semaphore_index = (window->semaphore_index + 1) % window->semaphore_count;
+    return vk_result == VK_SUCCESS || vk_result == VK_SUBOPTIMAL_KHR;
 }
 
 auto VulkanRenderer::DestroyWindow(Vulkan_Window* window) const -> void

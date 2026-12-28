@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <functional>
 #include <filesystem>
+#include <optional>
 
 #include <picojson.h>
 
@@ -50,6 +51,7 @@
 #include "Theme.h"
 #include "Sound.h"
 #include "Lighthouse.h"
+#include "UiStats.h"
 #include "Brand.h"
 
 static bool g_desktopPreview = false;
@@ -62,6 +64,8 @@ static uint64_t g_shutdownStart = 0;
 static uint64_t g_shutdownBudgetMs = 0;
 static bool g_ticking = true;
 static bool g_dashboardActive = false;
+static bool g_uiStatsRequested = false; // -uistats
+static std::optional<UiStats> g_uiStats;
 
 static void MarkExiting();
 
@@ -95,6 +99,7 @@ static void BeginClose()
 }
 #ifdef _WIN32
 static HANDLE g_showWindowEvent = NULL;
+static HANDLE g_uiStatsEvent = NULL;
 static HANDLE g_instanceMutex = NULL;
 static HANDLE g_handoverEvent = NULL;
 static HANDLE g_desktopMarker = NULL;
@@ -152,6 +157,19 @@ static bool SteamVRProcessRunning()
     return ProcessRunning("vrserver.exe");
 }
 
+// For a launch with -uistats while the app runs: has the running instance switch its statistics on or off, and
+// returns whether there was one that can. Restarting the app for them would change what they measure, and could
+// put the base stations to sleep.
+static bool ToggleRunningUiStats()
+{
+    if (!g_uiStatsRequested || g_handoverLaunch || NamedEventExists(BRAND_OBJECT_PREFIX "Exiting")
+        || !NamedEventExists(BRAND_OBJECT_PREFIX "UiStats"))
+        return false;
+    lighthouse::Note("second launch with -uistats: switching UI statistics on or off in the running instance");
+    SignalNamedEvent(BRAND_OBJECT_PREFIX "UiStats");
+    return true;
+}
+
 static bool AcquireInstance()
 {
     HANDLE mutex = CreateMutexA(NULL, FALSE, BRAND_OBJECT_PREFIX "SingleInstance");
@@ -192,6 +210,7 @@ static bool AcquireInstance()
 
     g_instanceMutex = mutex;
     g_showWindowEvent = CreateEventA(NULL, FALSE, FALSE, BRAND_OBJECT_PREFIX "ShowWindow");
+    g_uiStatsEvent = CreateEventA(NULL, FALSE, FALSE, BRAND_OBJECT_PREFIX "UiStats");
     if (g_desktopPreview)
     {
         g_desktopMarker = CreateEventA(NULL, TRUE, TRUE, BRAND_OBJECT_PREFIX "DesktopInstance");
@@ -351,19 +370,71 @@ static auto ShowNotification(const char* text) -> vr::VRNotificationId
     return id;
 }
 
+// 0 if unknown.
+static uint64_t ProcessCycles()
+{
+    ULONG64 cycles = 0;
+    return QueryProcessCycleTime(GetCurrentProcess(), &cycles) ? cycles : 0;
+}
+
+static void SetUiStats(bool on)
+{
+    if (g_uiStats)
+        if (auto line = g_uiStats->Flush(SDL_GetTicksNS(), ProcessCycles()))
+            lighthouse::Note(line->c_str());
+    lighthouse::Note(on ? "uistats: on" : "uistats: off");
+    if (on)
+        g_uiStats.emplace();
+    else
+        g_uiStats.reset();
+}
+
+static void UiStatsLoop()
+{
+    UiStats::State state;
+    if (g_imGuiWindow->Shown())
+    {
+        state.window = g_imGuiWindow->Minimized() ? UiStats::Window::Minimized
+            : SDL_GetWindowFlags(g_imGuiWindow->Window()) & SDL_WINDOW_INPUT_FOCUS ? UiStats::Window::Focused
+            : UiStats::Window::Visible;
+    }
+    if (!g_desktopPreview && vr::VROverlay())
+    {
+        state.dashboard = !vr::VROverlay()->IsDashboardVisible() ? UiStats::Dashboard::Closed
+            : vr::VROverlay()->IsActiveDashboardOverlay(g_overlay->Handle()) ? UiStats::Dashboard::OurTab
+            : UiStats::Dashboard::OtherTab;
+    }
+    if (auto line = g_uiStats->Loop(SDL_GetTicksNS(), ProcessCycles(), state))
+        lighthouse::Note(line->c_str());
+}
+
 static void RenderFrame()
 {
     const bool overlayValid = !g_desktopPreview && vr::VROverlay() && g_overlay->Handle() != vr::k_ulOverlayHandleInvalid;
     const bool dashboardVisible = overlayValid && vr::VROverlay()->IsActiveDashboardOverlay(g_overlay->Handle());
 
     g_dashboardActive = dashboardVisible;
+    const uint64_t build_start = SDL_GetTicksNS();
     g_imGuiWindow->Draw(dashboardVisible, 0.0f);
+    const uint64_t build_ns = SDL_GetTicksNS() - build_start;
     ImDrawData* draw_data = ImGui::GetDrawData();
 
+    const uint64_t render_start = SDL_GetTicksNS();
     g_vulkanRenderer->Render(draw_data);
+    if (g_uiStats)
+    {
+        const uint64_t render_ns = SDL_GetTicksNS() - render_start;
+        const uint64_t gpu_wait_ns = (std::min)(render_ns, g_vulkanRenderer->GpuWaitNs());
+        g_uiStats->Rendered(build_ns, render_ns - gpu_wait_ns, gpu_wait_ns);
+    }
 
     if (dashboardVisible)
-        g_vulkanRenderer->SubmitOverlay(g_overlay);
+    {
+        const uint64_t submit_start = SDL_GetTicksNS();
+        const bool accepted = g_vulkanRenderer->SubmitOverlay(g_overlay);
+        if (g_uiStats)
+            g_uiStats->SentToSteamVR(SDL_GetTicksNS() - submit_start, accepted);
+    }
 
     const bool is_minimized = g_imGuiWindow->Shown() && g_imGuiWindow->Minimized();
     g_imGuiWindow->WindowData()->is_minimized = is_minimized;
@@ -373,8 +444,11 @@ static void RenderFrame()
             ImGui_ImplVulkan_SetMinImageCount(g_vulkanRenderer->MinimumConcurrentImageCount());
             g_vulkanRenderer->SetupSwapchain(g_imGuiWindow->WindowData(), g_imGuiWindow->Width(), g_imGuiWindow->Height());
         }
+        const uint64_t window_start = SDL_GetTicksNS();
         g_vulkanRenderer->BlitToWindow(g_imGuiWindow->WindowData());
-        g_vulkanRenderer->Present(g_imGuiWindow->WindowData());
+        const bool presented = g_vulkanRenderer->Present(g_imGuiWindow->WindowData());
+        if (g_uiStats)
+            g_uiStats->CopiedToWindow(SDL_GetTicksNS() - window_start, presented);
     }
 }
 
@@ -401,6 +475,11 @@ static bool SDLCALL LiveResizeWatch(void*, SDL_Event* event)
 int main(int argc, char** argv)
 {
     HandleCommandLine(argc, argv);
+
+#ifdef _WIN32
+    if (ToggleRunningUiStats()) // before connecting to SteamVR, which this launch has no use for
+        return EXIT_SUCCESS;
+#endif
 
     vr::EVRInitError startupVrErr = vr::VRInitError_None;
     if (!g_desktopPreview)
@@ -534,12 +613,19 @@ int main(int argc, char** argv)
         lighthouse::SetAutoWake(true); // Each wake is checked against lighthouse::AutomaticPowerAllowed().
     lighthouse::EnsureScanning();
 
+    if (g_uiStatsRequested)
+        SetUiStats(true);
+
     SDL_Event event = {};
     vr::VREvent_t vr_event = {};
     vr::VREvent_t sys_event = {};
 
     while (g_ticking)
     {
+        if (g_uiStats)
+            UiStatsLoop();
+        const uint64_t passStart = SDL_GetTicksNS(); // after UiStatsLoop, so writing the log line isn't counted
+
         while (SDL_PollEvent(&event))
         {
             const bool desktopMouseEvent = event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN
@@ -560,6 +646,8 @@ int main(int argc, char** argv)
 #ifdef _WIN32
         if (g_showWindowEvent && WaitForSingleObject(g_showWindowEvent, 0) == WAIT_OBJECT_0 && !g_shutdownScreen)
             g_imGuiWindow->ShowAndFocus();
+        if (g_uiStatsEvent && WaitForSingleObject(g_uiStatsEvent, 0) == WAIT_OBJECT_0)
+            SetUiStats(!g_uiStats);
         if (g_handoverEvent && WaitForSingleObject(g_handoverEvent, 0) == WAIT_OBJECT_0 && !g_shutdownScreen)
         {
             lighthouse::Note("handover requested by the SteamVR instance, closing desktop instance");
@@ -607,7 +695,7 @@ int main(int argc, char** argv)
                     GetModuleFileNameA(nullptr, exe, MAX_PATH);
                     std::string dir = ExeDirectory();
                     char cmd[MAX_PATH + 32];
-                    snprintf(cmd, sizeof cmd, "\"%s\" -handover", exe);
+                    snprintf(cmd, sizeof cmd, "\"%s\" -handover%s", exe, g_uiStats ? " -uistats" : "");
                     MarkExiting();
                     STARTUPINFOA si = { sizeof(si) };
                     PROCESS_INFORMATION pi = {};
@@ -717,12 +805,16 @@ int main(int argc, char** argv)
         UpdateOpenHouseDetection(time);
         if (!g_desktopPreview)
         {
+            const double previousTick = CalCtx.timeLastTick;
+            const uint64_t tickStart = SDL_GetTicksNS();
             try {
                 CalibrationTick(time);
             }
             catch (std::exception& ex) {
                 lighthouse::Note(ex.what());
             }
+            if (g_uiStats && CalCtx.timeLastTick != previousTick)
+                g_uiStats->CalibrationTicked(tickStart, SDL_GetTicksNS() - tickStart);
         }
 
         RenderFrame();
@@ -736,6 +828,9 @@ int main(int argc, char** argv)
                 ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y, ImGui::GetIO().WantCaptureMouse ? 1 : 0);
             lighthouse::Note(note);
         }
+
+        if (g_uiStats)
+            g_uiStats->PassDone(SDL_GetTicksNS() - passStart);
 
         const uint64_t target_time_ns = static_cast<uint64_t>(1'000'000'000.0 / g_hmd_refresh_rate);
         uint64_t elapsed_ns = SDL_GetTicksNS() - g_last_frame_time;
@@ -752,6 +847,9 @@ int main(int argc, char** argv)
 
         g_last_frame_time = SDL_GetTicksNS();
     }
+
+    if (g_uiStats)
+        SetUiStats(false);
 
     SaveProfile(CalCtx);
 
@@ -1044,10 +1142,17 @@ static int CheckStandaloneQuestLHSyncRegistered()
 
 static auto HandleCommandLine(int argc, char** argv) -> void
 {
-    if (argc < 2)
+    // -uistats goes with any of the others: log what the main loop costs (UiStats.h).
+    std::string arg;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::string(argv[i]) == "-uistats")
+            g_uiStatsRequested = true;
+        else if (arg.empty())
+            arg = argv[i];
+    }
+    if (arg.empty())
         return;
-
-    const std::string arg = argv[1];
 
     if (arg == "-ui")
     {

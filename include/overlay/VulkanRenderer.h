@@ -98,9 +98,13 @@ public:
     auto SetupSwapchain(Vulkan_Window* window, uint32_t width, uint32_t height) -> void;
 
     auto Render(ImDrawData* draw_data) -> void;
-    auto SubmitOverlay(VrOverlay*& overlay) -> void;
+    // How long the last Render waited for the GPU to finish the frame.
+    [[nodiscard]] auto GpuWaitNs() const -> uint64_t { return gpu_wait_ns_; }
+    // Returns whether SteamVR took the frame.
+    auto SubmitOverlay(VrOverlay*& overlay) -> bool;
     auto BlitToWindow(Vulkan_Window* window) -> void;
-    auto Present(Vulkan_Window* window) -> void;
+    // Returns whether the frame was presented.
+    auto Present(Vulkan_Window* window) -> bool;
 
     auto DestroyWindow(Vulkan_Window* window) const -> void;
     auto DestroyRenderTarget() const -> void;
@@ -125,6 +129,7 @@ private:
     std::vector<VkPhysicalDevice> device_list_;
     std::atomic<bool> should_enable_dynamic_rendering_;
     std::unique_ptr<Vulkan_RenderTarget> render_target_;
+    uint64_t gpu_wait_ns_ = 0;
 
     // Vulkan function wrappers
     PFN_vkCmdBeginRenderingKHR f_vkCmdBeginRenderingKHR;
