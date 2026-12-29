@@ -359,21 +359,15 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 		{
 			const float current = ImGui::GetScrollY();
 
-			if (scrollTab_ != (int)tab_ || std::abs(current - scrollApplied_) > 0.5f)
+			if (scrollTab_ != (int)tab_)
 			{
 				scrollTab_ = (int)tab_;
-				scrollTarget_ = current;
+				scroll_.Reset(current);
 			}
 
-			const float maxScroll = ImGui::GetScrollMaxY();
-			if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && io.MouseWheel != 0.0f)
-				scrollTarget_ -= io.MouseWheel * px(110.0f);
-			scrollTarget_ = std::min(maxScroll, std::max(0.0f, scrollTarget_));
-			const float blend = 1.0f - std::exp(-io.DeltaTime / 0.055f);
-			const float next = current + (scrollTarget_ - current) * blend;
-			scrollApplied_ = std::abs(scrollTarget_ - next) < 0.5f ? scrollTarget_ : next;
-			ImGui::SetScrollY(scrollApplied_);
-			if (scrollApplied_ != scrollTarget_)
+			const float wheel = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) ? -io.MouseWheel * px(110.0f) : 0.0f;
+			ImGui::SetScrollY(scroll_.Step(current, wheel, ImGui::GetScrollMaxY(), io.DeltaTime));
+			if (scroll_.Moving())
 				KeepDrawing();
 
 			const float inset = px(PageInset());

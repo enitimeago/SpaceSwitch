@@ -263,6 +263,14 @@ cc_binary(
 
 # --- Tests ---
 
+# That a scrolled page arrives and comes to rest, with ImGui's rounding, at common refresh rates.
+cc_test(
+    name = "smooth_scroll_test",
+    srcs = ["tests/SmoothScrollTest.cpp"],
+    copts = CXX20,
+    deps = [":overlay_headers"],
+)
+
 # When the overlay draws, on made-up times.
 cc_test(
     name = "redraw_schedule_test",

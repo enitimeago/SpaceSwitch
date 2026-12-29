@@ -9,6 +9,7 @@
 
 #include <openvr.h>
 
+#include "SmoothScroll.h"
 #include "TrackingPreview.h"
 #include "CameraConfirmation.h"
 #include "LHSyncTab.h"
@@ -97,8 +98,7 @@ private:
 	bool pickProfile_ = false;
 	std::string removeProfileSerial_;   // profile whose Remove was clicked once
 	bool wizardOpen_ = false;
-	float scrollTarget_ = 0.0f;
-	float scrollApplied_ = 0.0f;
+	SmoothScroll scroll_;
 	int scrollTab_ = -1;
 	float contentTop_ = 0.0f;
 	float contentHeight_ = 0.0f;
