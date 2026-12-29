@@ -7,9 +7,19 @@
 
 #include <imgui_internal.h>
 
+// Without the parts of windows.h whose macros rename functions here, such as DrawText.
+#define WIN32_LEAN_AND_MEAN
+#define NOUSER
+#define NOGDI
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cfloat>
+#include <climits>
 #include <algorithm>
 
 namespace ui
@@ -52,6 +62,35 @@ namespace ui
 		return ImGui::ColorConvertFloat4ToU32(ColV(rgb, alpha));
 	}
 
+	struct FontFile { void* data = nullptr; int size = 0; };
+
+	// Maps the first of these files that can be opened. Windows only reads in the parts that are used. It stays
+	// mapped until the process ends, as ImGui reads glyphs from it whenever new ones are needed.
+	template <size_t N>
+	static FontFile MapFirstFont(const char* const (&paths)[N])
+	{
+		for (const char* path : paths)
+		{
+			HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+			if (file == INVALID_HANDLE_VALUE)
+				continue;
+			LARGE_INTEGER size = {};
+			void* data = nullptr;
+			if (GetFileSizeEx(file, &size) && size.QuadPart > 100 && size.QuadPart <= INT_MAX)
+			{
+				if (HANDLE mapping = CreateFileMappingA(file, nullptr, PAGE_READONLY, 0, 0, nullptr))
+				{
+					data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+					CloseHandle(mapping);
+				}
+			}
+			CloseHandle(file);
+			if (data)
+				return { data, (int)size.QuadPart };
+		}
+		return {};
+	}
+
 	void Init(float displayScale, bool srgbFramebuffer)
 	{
 		g_displayScale = displayScale;
@@ -69,24 +108,21 @@ namespace ui
 		const char* jaCandidates[] = { "C:\\Windows\\Fonts\\YuGothM.ttc", "C:\\Windows\\Fonts\\YuGothR.ttc", "C:\\Windows\\Fonts\\meiryo.ttc" };
 		const char* scCandidates[] = { "C:\\Windows\\Fonts\\msyh.ttc", "C:\\Windows\\Fonts\\msyhl.ttc", "C:\\Windows\\Fonts\\simhei.ttf" };
 		const char* koCandidates[] = { "C:\\Windows\\Fonts\\malgun.ttf", "C:\\Windows\\Fonts\\malgunsl.ttf" };
-		const char* jaFont = nullptr;
-		const char* scFont = nullptr;
-		const char* koFont = nullptr;
-		for (const char* p : jaCandidates) { FILE* f = fopen(p, "rb"); if (f) { fclose(f); jaFont = p; break; } }
-		for (const char* p : scCandidates) { FILE* f = fopen(p, "rb"); if (f) { fclose(f); scFont = p; break; } }
-		for (const char* p : koCandidates) { FILE* f = fopen(p, "rb"); if (f) { fclose(f); koFont = p; break; } }
+		// One copy of each for all the fonts below, as they are 13 to 19 MB each.
+		static const FontFile cjkFonts[] = { MapFirstFont(jaCandidates), MapFirstFont(scCandidates), MapFirstFont(koCandidates) };
 
 		ImFontConfig cjk;
 		cjk.MergeMode = true;
+		cjk.FontDataOwnedByAtlas = false;
 		cjk.PixelSnapH = false;
 		cjk.OversampleH = 2;
 		cjk.OversampleV = 2;
 
 		auto addWithCjk = [&](const void* data, int size) {
 			ImFont* font = io.Fonts->AddFontFromMemoryCompressedTTF(data, size, base, &cfg);
-			if (jaFont) io.Fonts->AddFontFromFileTTF(jaFont, base, &cjk);
-			if (scFont) io.Fonts->AddFontFromFileTTF(scFont, base, &cjk);
-			if (koFont) io.Fonts->AddFontFromFileTTF(koFont, base, &cjk);
+			for (const FontFile& file : cjkFonts)
+				if (file.data)
+					io.Fonts->AddFontFromMemoryTTF(file.data, file.size, base, &cjk);
 			return font;
 		};
 
