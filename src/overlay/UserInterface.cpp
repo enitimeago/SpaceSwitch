@@ -275,6 +275,24 @@ static float PageDesignWidth()
 	return std::min(PageWidth, AvailDesignWidth());
 }
 
+UserInterface::Status UserInterface::Update(VRState& state)
+{
+	CollectDevices(state);
+	Status status = BuildStatus(state);
+	cameraConfirmation_.Observe(status.hmd && vr::VRSystem() &&
+		vr::VRSystem()->IsTrackedDeviceConnected(vr::k_unTrackedDeviceIndex_Hmd) ? status.hmd->serial : "",
+		DriverConnected() && CalCtx.driverStatus.state == alignment::State::StandingBy,
+		CalCtx.driverStatus.cameras == alignment::CameraAvailability::RestartRequired);
+	lhsync_->Poll(DriverConnected());
+	return status;
+}
+
+void UserInterface::RunHidden()
+{
+	VRState state;
+	Update(state);
+}
+
 UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 {
 	ui::SetContentScale(CalCtx.uiScale);
@@ -284,12 +302,7 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 	const float H = io.DisplaySize.y;
 
 	VRState state;
-	CollectDevices(state);
-	Status status = BuildStatus(state);
-	cameraConfirmation_.Observe(status.hmd && vr::VRSystem() &&
-		vr::VRSystem()->IsTrackedDeviceConnected(vr::k_unTrackedDeviceIndex_Hmd) ? status.hmd->serial : "",
-		DriverConnected() && CalCtx.driverStatus.state == alignment::State::StandingBy,
-		CalCtx.driverStatus.cameras == alignment::CameraAvailability::RestartRequired);
+	Status status = Update(state);
 
 	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
 	ImGui::SetNextWindowSize(io.DisplaySize);
@@ -302,7 +315,6 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 		ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
 
 	WindowAction action = WindowAction::None;
-	lhsync_->Poll(DriverConnected());
 
 	if (ImGui::Begin("SpaceSwitch", nullptr, flags))
 	{
@@ -361,6 +373,8 @@ UserInterface::WindowAction UserInterface::Render(bool runningInOverlay)
 			const float next = current + (scrollTarget_ - current) * blend;
 			scrollApplied_ = std::abs(scrollTarget_ - next) < 0.5f ? scrollTarget_ : next;
 			ImGui::SetScrollY(scrollApplied_);
+			if (scrollApplied_ != scrollTarget_)
+				KeepDrawing();
 
 			const float inset = px(PageInset());
 			if (inset > 0.0f)
@@ -1328,6 +1342,7 @@ void UserInterface::RenderClosingOverlay()
 {
 	if (!closing_)
 		return;
+	KeepDrawing();
 
 	const float W = ImGui::GetIO().DisplaySize.x;
 	const float H = ImGui::GetIO().DisplaySize.y;

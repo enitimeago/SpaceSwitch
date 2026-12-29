@@ -162,6 +162,7 @@ namespace
 			break;
 		case Mark::Working:
 		{
+			ui::KeepDrawing();
 			dl->AddCircle(c, r - t / 2, Col(P.borderButton), 48, t);
 			const float from = std::fmod((float)ImGui::GetTime() * 4.0f, 6.28318f);
 			dl->PathArcTo(c, r - t / 2, from, from + 1.6f, 24);

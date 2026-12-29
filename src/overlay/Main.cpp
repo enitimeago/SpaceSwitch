@@ -51,6 +51,7 @@
 #include "Theme.h"
 #include "Sound.h"
 #include "Lighthouse.h"
+#include "RedrawSchedule.h"
 #include "UiStats.h"
 #include "Brand.h"
 
@@ -66,6 +67,7 @@ static bool g_ticking = true;
 static bool g_dashboardActive = false;
 static bool g_uiStatsRequested = false; // -uistats
 static std::optional<UiStats> g_uiStats;
+static RedrawSchedule g_redraw;
 
 static void MarkExiting();
 
@@ -408,10 +410,37 @@ static void UiStatsLoop()
         lighthouse::Note(line->c_str());
 }
 
-static void RenderFrame()
+// Whether the dashboard is open on our tab.
+static bool DashboardActive()
 {
-    const bool overlayValid = !g_desktopPreview && vr::VROverlay() && g_overlay->Handle() != vr::k_ulOverlayHandleInvalid;
-    const bool dashboardVisible = overlayValid && vr::VROverlay()->IsActiveDashboardOverlay(g_overlay->Handle());
+    return !g_desktopPreview && vr::VROverlay() && g_overlay->Handle() != vr::k_ulOverlayHandleInvalid
+        && vr::VROverlay()->IsActiveDashboardOverlay(g_overlay->Handle());
+}
+
+// SteamVR's overlay events that can change what the UI shows. Others come in without the user doing anything.
+static bool IsUserInput(uint32_t eventType)
+{
+    switch (eventType)
+    {
+        case vr::VREvent_MouseMove:
+        case vr::VREvent_MouseButtonDown:
+        case vr::VREvent_MouseButtonUp:
+        case vr::VREvent_FocusEnter:
+        case vr::VREvent_FocusLeave:
+        case vr::VREvent_ScrollDiscrete:
+        case vr::VREvent_ScrollSmooth:
+        case vr::VREvent_KeyboardCharInput:
+        case vr::VREvent_KeyboardClosed_Global:
+        case vr::VREvent_OverlayShown:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static void RenderFrame(RedrawSchedule::Reason reason)
+{
+    const bool dashboardVisible = DashboardActive();
 
     g_dashboardActive = dashboardVisible;
     const uint64_t build_start = SDL_GetTicksNS();
@@ -425,7 +454,7 @@ static void RenderFrame()
     {
         const uint64_t render_ns = SDL_GetTicksNS() - render_start;
         const uint64_t gpu_wait_ns = (std::min)(render_ns, g_vulkanRenderer->GpuWaitNs());
-        g_uiStats->Rendered(build_ns, render_ns - gpu_wait_ns, gpu_wait_ns);
+        g_uiStats->Rendered(reason, build_ns, render_ns - gpu_wait_ns, gpu_wait_ns);
     }
 
     if (dashboardVisible)
@@ -463,11 +492,11 @@ static bool SDLCALL LiveResizeWatch(void*, SDL_Event* event)
     {
         ImGui_ImplSDL3_ProcessEvent(event);
         g_imGuiWindow->Resize(g_vulkanRenderer, event->window.data1, event->window.data2);
-        RenderFrame();
+        RenderFrame(RedrawSchedule::Reason::Window);
     }
     else if (event->type == SDL_EVENT_WINDOW_EXPOSED)
     {
-        RenderFrame();
+        RenderFrame(RedrawSchedule::Reason::Window);
     }
     return true;
 }
@@ -628,6 +657,7 @@ int main(int argc, char** argv)
 
         while (SDL_PollEvent(&event))
         {
+            g_redraw.Input(SDL_GetTicksNS());
             const bool desktopMouseEvent = event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN
                 || event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_MOUSE_WHEEL;
             if (!(g_dashboardActive && desktopMouseEvent))
@@ -732,6 +762,8 @@ int main(int argc, char** argv)
         while (!g_desktopPreview && g_overlay->Handle() != vr::k_ulOverlayHandleInvalid && vr::VROverlay()->PollNextOverlayEvent(g_overlay->Handle(), &vr_event, sizeof(vr_event)))
         {
             ImGui_ImplOpenVR_ProcessOverlayEvent(vr_event);
+            if (IsUserInput(vr_event.eventType))
+                g_redraw.Input(SDL_GetTicksNS());
 
             static int loggedClicks = 0;
             if (vr_event.eventType == vr::VREvent_MouseButtonDown && loggedClicks < 30)
@@ -817,10 +849,32 @@ int main(int argc, char** argv)
                 g_uiStats->CalibrationTicked(tickStart, SDL_GetTicksNS() - tickStart);
         }
 
-        RenderFrame();
+        static bool animating = false;
+        static uint64_t lastHiddenRun = 0;
+        g_dashboardActive = DashboardActive();
+        const bool calibrating = CalCtx.state != CalibrationState::None && CalCtx.state != CalibrationState::Editing;
+        const RedrawSchedule::Inputs redrawInputs = {
+            .windowVisible = g_imGuiWindow->Shown() && !g_imGuiWindow->Minimized(),
+            .dashboardVisible = g_dashboardActive,
+            .calibrating = calibrating,
+            .animating = animating || ImGui::IsAnyMouseDown(),
+        };
+        const uint64_t passNow = SDL_GetTicksNS();
+        const RedrawSchedule::Reason redraw = g_redraw.Next(passNow, redrawInputs);
+        const bool drawn = redraw != RedrawSchedule::Reason::None;
+        if (drawn)
+        {
+            RenderFrame(redraw);
+            animating = ui::TakeKeepDrawing();
+        }
+        else if (!redrawInputs.windowVisible && !redrawInputs.dashboardVisible && passNow - lastHiddenRun >= RedrawSchedule::RefreshNs)
+        {
+            g_imGuiWindow->RunHidden();
+            lastHiddenRun = passNow;
+        }
 
         static int loggedUiClicks = 0;
-        if (g_dashboardActive && ImGui::GetIO().MouseClicked[0] && loggedUiClicks < 30)
+        if (drawn && g_dashboardActive && ImGui::GetIO().MouseClicked[0] && loggedUiClicks < 30)
         {
             loggedUiClicks++;
             char note[128];
@@ -831,6 +885,17 @@ int main(int argc, char** argv)
 
         if (g_uiStats)
             g_uiStats->PassDone(SDL_GetTicksNS() - passStart);
+
+        // With nothing to draw at the full rate, the loop only has to look for SteamVR's events and keep up
+        // CalibrationTick, which outside a calibration mostly works once a second. Windows can stretch the wait to
+        // about 31 ms; window events end it early. A calibration keeps the full rate even if nobody sees it, for
+        // evenly timed samples.
+        if (!calibrating && !RedrawSchedule::FullRate(redraw))
+        {
+            SDL_WaitEventTimeout(nullptr, 25);
+            g_last_frame_time = SDL_GetTicksNS();
+            continue;
+        }
 
         const uint64_t target_time_ns = static_cast<uint64_t>(1'000'000'000.0 / g_hmd_refresh_rate);
         uint64_t elapsed_ns = SDL_GetTicksNS() - g_last_frame_time;

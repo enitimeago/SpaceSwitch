@@ -14,7 +14,8 @@ inline bool SameCameraTarget(const QlhsStatus& current, const QlhsStatus& expect
 }
 
 // SteamVR's identity is independent of the camera worker, which can keep A's
-// identity after SteamVR replaces A with B. Observe on every UI frame, in all tabs.
+// identity after SteamVR replaces A with B. Observe on every UI frame, in all tabs, and
+// regularly while the UI isn't drawn.
 class CameraConfirmation
 {
 public:

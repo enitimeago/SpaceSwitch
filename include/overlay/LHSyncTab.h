@@ -15,7 +15,7 @@ public:
 	LHSyncTab(const LHSyncTab&) = delete;
 	LHSyncTab& operator=(const LHSyncTab&) = delete;
 
-	// Every frame, whichever tab is shown: takes in what arrived since the last one.
+	// Every frame, whichever tab is shown, and regularly while none are drawn: takes in what arrived since the last one.
 	void Poll(bool driverConnected);
 	// LHSync answers, or did and has gone quiet while the driver is still there.
 	bool InUse() const;

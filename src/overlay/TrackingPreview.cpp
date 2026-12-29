@@ -148,6 +148,8 @@ void TrackingPreview::Render(ImVec2 size)
 		return;
 	}
 
+	ui::KeepDrawing(); // the devices move
+
 	std::vector<Marker> markers;
 	for (uint32_t id = 0; id < vr::k_unMaxTrackedDeviceCount; id++)
 	{

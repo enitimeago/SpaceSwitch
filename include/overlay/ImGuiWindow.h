@@ -49,5 +49,6 @@ private:
     UserInterface m_userInterface_;
 
 public:
+    void RunHidden() { m_userInterface_.RunHidden(); }
     void SetClosing(bool closing) { m_userInterface_.SetClosing(closing); }
 };

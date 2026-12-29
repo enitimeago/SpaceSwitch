@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 
+#include "RedrawSchedule.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string>
 
@@ -57,9 +60,10 @@ public:
 	void PassDone(uint64_t spentNs) { counts_.pass.Add(spentNs); }
 
 	// recordNs is recording and submitting the Vulkan commands.
-	void Rendered(uint64_t buildNs, uint64_t recordNs, uint64_t gpuWaitNs)
+	void Rendered(RedrawSchedule::Reason reason, uint64_t buildNs, uint64_t recordNs, uint64_t gpuWaitNs)
 	{
 		++counts_.rendered;
+		++counts_.reasons[(int)reason];
 		counts_.build.Add(buildNs);
 		counts_.record.Add(recordNs);
 		counts_.gpuWait.Add(gpuWaitNs);
@@ -102,6 +106,7 @@ private:
 	struct Counts
 	{
 		uint64_t loops = 0, rendered = 0, presented = 0, sent = 0, longestTickGap = 0;
+		uint64_t reasons[(int)RedrawSchedule::Reason::Count] = {};
 		Spent pass, build, record, gpuWait, window, steamVR, tick;
 	};
 
@@ -111,16 +116,23 @@ private:
 		static constexpr const char* dashboards[] = { "no SteamVR", "closed", "other tab", "our tab" };
 		const double seconds = (now - start_) / 1e9;
 		auto rate = [&](uint64_t count) { return count / seconds; };
+		static constexpr const char* reasonNames[] = { "none", "shown", "input", "animation", "calibration", "refresh", "window" };
+		static_assert(std::size(reasonNames) == (size_t)RedrawSchedule::Reason::Count);
+		std::string reasons;
+		for (size_t i = 0; i < std::size(reasonNames); ++i)
+			if (counts_.reasons[i])
+				reasons += std::format("{}{} {}", reasons.empty() ? "" : ", ", reasonNames[i], counts_.reasons[i]);
 		return std::format("uistats: window {}, dashboard {}, {:.1f} s | per second: loops {:.1f}, rendered {:.1f}, "
 			"presented {:.1f}, sent to SteamVR {:.1f}, CPU {} Mcycles | avg/max: whole pass {}, UI build {}, "
 			"Vulkan record {}, GPU wait {}, window {}, SteamVR submit {}, calibration tick {} | "
-			"calibration ticks {:.1f}/s, longest gap {}",
+			"calibration ticks {:.1f}/s, longest gap {} | frames drawn for: {}",
 			windows[(int)state_.window], dashboards[(int)state_.dashboard], seconds, rate(counts_.loops),
 			rate(counts_.rendered), rate(counts_.presented), rate(counts_.sent),
 			startCycles_ != 0 && cpuCycles >= startCycles_ ? std::format("{:.1f}", (cpuCycles - startCycles_) / 1e6 / seconds) : "-",
 			counts_.pass.Text(), counts_.build.Text(), counts_.record.Text(), counts_.gpuWait.Text(), counts_.window.Text(),
 			counts_.steamVR.Text(), counts_.tick.Text(), rate(counts_.tick.count),
-			counts_.longestTickGap ? std::format("{:.0f} ms", counts_.longestTickGap / 1e6) : "-");
+			counts_.longestTickGap ? std::format("{:.0f} ms", counts_.longestTickGap / 1e6) : "-",
+			reasons.empty() ? "-" : reasons);
 	}
 
 	bool started_ = false;

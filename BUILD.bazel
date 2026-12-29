@@ -263,6 +263,14 @@ cc_binary(
 
 # --- Tests ---
 
+# When the overlay draws, on made-up times.
+cc_test(
+    name = "redraw_schedule_test",
+    srcs = ["tests/RedrawScheduleTest.cpp"],
+    copts = CXX20,
+    deps = [":overlay_headers"],
+)
+
 # The -uistats log lines, on made-up times.
 cc_test(
     name = "ui_stats_test",

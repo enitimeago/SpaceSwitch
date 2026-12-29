@@ -21,6 +21,7 @@
 #include <cfloat>
 #include <climits>
 #include <algorithm>
+#include <utility>
 
 namespace ui
 {
@@ -30,6 +31,10 @@ namespace ui
 	static float g_displayScale = 1.0f;
 	static float g_contentScale = 1.0f;
 	static bool g_srgb = false;
+	static bool g_keepDrawing = false;
+
+	void KeepDrawing() { g_keepDrawing = true; }
+	bool TakeKeepDrawing() { return std::exchange(g_keepDrawing, false); }
 
 	void SetDisplayScale(float scale) { g_displayScale = (scale > 0.0f) ? scale : 1.0f; }
 	void SetContentScale(float scale) { g_contentScale = (scale > 0.0f) ? scale : 1.0f; }

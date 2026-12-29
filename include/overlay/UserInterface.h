@@ -43,6 +43,9 @@ public:
 	static float sLangZoneMaxX;
 
 	WindowAction Render(bool runningInOverlay);
+	// In place of Render while nothing is drawn: what has to go on regardless, such as taking in the camera
+	// service's messages, which would pile up.
+	void RunHidden();
 	void SetClosing(bool closing) { closing_ = closing; }
 	void SetOverlayInput(bool overlayInput) { overlayInput_ = overlayInput; }
 
@@ -61,6 +64,8 @@ private:
 
 	void CollectDevices(VRState& state) const;
 	Status BuildStatus(const VRState& state) const;
+	// Takes in what changed outside the UI. The status points into state.
+	Status Update(VRState& state);
 
 	WindowAction RenderTitleBar();
 	void RenderTabs();

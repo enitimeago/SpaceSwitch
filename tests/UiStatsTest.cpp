@@ -32,7 +32,7 @@ int main()
 			stats.CalibrationTicked(now, 5 * ms);
 		if (i % 2 == 0)
 		{
-			stats.Rendered(i == 0 ? 3 * ms : 1 * ms, 6 * ms, 2 * ms);
+			stats.Rendered(i < 100 ? RedrawSchedule::Reason::Input : RedrawSchedule::Reason::Refresh, i == 0 ? 3 * ms : 1 * ms, 6 * ms, 2 * ms);
 			stats.CopiedToWindow(4 * ms, i != 0);
 			stats.SentToSteamVR(7 * ms, i != 0);
 		}
@@ -45,6 +45,7 @@ int main()
 	Check(Has(*line, "whole pass 5.00/9.00 ms, UI build 1.01/3.00 ms, Vulkan record 6.00/6.00 ms, GPU wait 2.00/2.00 ms, "
 		"window 4.00/4.00 ms, SteamVR submit 7.00/7.00 ms, calibration tick 5.00/5.00 ms"), "times", *line);
 	Check(Has(*line, "calibration ticks 20.0/s, longest gap 50 ms"), "calibration ticks", *line);
+	Check(Has(*line, "frames drawn for: input 50, refresh 200"), "reasons", *line);
 
 	// A change of state ends the interval early. The tick gap counts from the last tick of the previous one.
 	stats.CalibrationTicked(now + 200 * ms, 5 * ms);
@@ -61,7 +62,7 @@ int main()
 	Check(Has(*line, "CPU - Mcycles"), "CPU unknown at the start", *line);
 
 	// Switching the statistics off keeps what the unfinished interval had, once.
-	stats.Rendered(1 * ms, 1 * ms, 1 * ms);
+	stats.Rendered(RedrawSchedule::Reason::Shown, 1 * ms, 1 * ms, 1 * ms);
 	line = stats.Flush(now + 8000 * ms, cycles + 700 * ms);
 	Check(line && Has(*line, "window visible, dashboard our tab, 2.0 s") && Has(*line, "rendered 0.5") && Has(*line, "CPU 100.0 Mcycles"),
 		"unfinished interval", line.value_or(""));

@@ -63,6 +63,12 @@ namespace ui
 
 	void Init(float displayScale, bool srgbFramebuffer);
 
+	// Whatever draws something that moves by itself calls KeepDrawing in each frame it does. Without that,
+	// the overlay only draws a few times a second when there is no input (RedrawSchedule.h).
+	void KeepDrawing();
+	// Whether anything has since the last call.
+	bool TakeKeepDrawing();
+
 	void SetDisplayScale(float scale);
 	void SetContentScale(float scale);
 	float DisplayScale();
